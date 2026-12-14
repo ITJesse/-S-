@@ -1,0 +1,3 @@
+# -=S=-: the guide's own binary files are stored in Git, not in Blender's LFS store.
+*.pdf -filter -diff -merge -text
+*.png -filter -diff -merge -text

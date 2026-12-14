@@ -1,0 +1,279 @@
+# 3. Touch gestures
+
+Every finger gesture in -=S=-, and what it does in each mode and editor. Pencil gestures are in [chapter 4](04-pencil-and-controller.md).
+
+## Two ways to work: Touch mode and Pencil mode
+
+What **one finger** does on your work depends on how you work:
+
+- **Touch mode** (the default since beta 1.04): one finger does what a mouse's left button does: it selects, box-selects, drags handles, runs the active tool, and sculpts, paints and draws. **Two fingers** navigate.
+- **Pencil mode** (how every beta before 1.04 worked): the Pencil does that work and **one finger turns the view**.
+
+**Switching:** the mode button in the top row shows a pointing hand in Touch mode and the Apple Pencil in Pencil mode. Tap it **with the Pencil** to switch to Pencil mode (a finger's tap shows how); any tap switches back. The same choice is **Work With** in Preferences > Input > Touch, for VoiceOver, Switch Control and keyboards. It applies only in the Touch interface: the Desktop style and the sculpting style always use the Pencil mode rows.
+
+> **Before beta 1.04** every finger worked as in Pencil mode below.
+
+**Timings.** A hold is 0.45 s (0.6 s in the sculpting style). A double tap is a second tap within 0.35 s and about 40 pt of the first. A hold allows 10 pt of movement.
+
+## Everywhere
+
+| Gesture | What it does | Notes |
+|---|---|---|
+| Two-finger drag | Pans the view or canvas | In every editor, staying under your fingers (1.04). A palm next to the Pencil does not count as a second finger |
+| Pinch | Zooms the view or canvas | On Properties, the Outliner and other native panels it scales the text, icons and rows instead |
+| Two-finger tap | **Undo** | While a tool is running (Bevel, Move, Loop Cut...) it **cancels** the tool instead. Works with the Undo and Redo buttons hidden |
+| Three-finger tap | **Redo** | |
+| Four-finger tap | Focus Mode: the editor fills the screen with its panels hidden | Blender's own; not yet tuned for Touch |
+| Two-finger double tap | View All | In the node editors, animation editors, Sequencer, Image/UV and Movie Clip editors |
+| Edge swipe from the left or right | Shows the Toolbar or Sidebar | Only in a 3D view in Focus Mode |
+| Mouse or trackpad click and drag | Same as a finger tap and a finger drag | See [chapter 5](05-keyboard-and-mouse.md) |
+| Two-finger twist, three-finger swipe | Nothing yet | Rotating by twist and iPadOS's undo swipe are planned |
+
+## The 3D view in Touch mode
+
+Touch mode is the default since beta 1.04, in the Touch interface.
+
+| Gesture | Object, Edit and Pose Mode | Sculpt, Vertex/Weight/Texture Paint, Grease Pencil Draw/Sculpt/Weight/Vertex, Curves Sculpt |
+|---|---|---|
+| Finger lands | The cursor moves there and what is under it lights | Same |
+| One-finger tap | Selects (the active tool's click); a tap on empty space deselects all | **A dab**: one touch of the brush |
+| Double tap | Frames the selection (everything if nothing is selected) | Frames (the first tap also dabs) |
+| One-finger drag | **The active tool's drag**: Select Box box-selects (the default), Lasso and Circle draw their shape, Tweak moves what it starts on, the Move tool moves, Extrude with Tweak extrudes the face under the finger, Knife cuts. It does not turn the view | **A stroke**: sculpts, paints or draws, at full strength (a finger has no pressure) |
+| Drag starting on or near a gizmo handle | Takes the handle (reaches about 22 pt around it) | |
+| A second finger lands during a drag | Ends the drag or stroke where it is; then two fingers pan and zoom | Same |
+| Hold still | The context menu (Blender's right-click menu) | The mode's context menu |
+| Turning the view | Not with one finger: tap the puck's dot (lower left) to open it and push its on-screen stick, or use a game controller's left stick, the navigation gizmo or the View menu. A finger presses the gizmo's buttons (1.04) | Same |
+
+## The 3D view in Pencil mode, and in the Desktop style
+
+How fingers worked before beta 1.04, and how they always work in Desktop.
+
+| Gesture | Object, Edit and Pose Mode | Sculpt, paint and Grease Pencil paint modes |
+|---|---|---|
+| Finger lands | The cursor moves there | Same |
+| One-finger tap | Selects | Moves the cursor only (no dab) |
+| Double tap | Frames the selection (everything if nothing is selected) | Frames |
+| One-finger drag | **Orbits the view** | **Orbits the view** |
+| Hold still | Presses at once (so hold, then drag, is a slow left drag: box select, a handle, a tool); if you lift without moving, the context menu opens | **Pencil mode:** the context menu only, without painting, and nothing at all right after the Pencil hovered or lifted (a resting hand). **Desktop:** press, then the context menu, as on the left |
+| While the Pencil is on the glass | Finger taps, drags and holds are ignored | Same |
+| Desktop only: finger near an area's edge | Drags the edge; a held finger on a header picks the editor up to dock it | |
+
+## The 3D view in the sculpting style
+
+| Gesture | What it does |
+|---|---|
+| One-finger tap | Selects (Object and Edit Mode); in Sculpt Mode it does nothing |
+| Double tap | Frames |
+| One-finger drag | Orbits |
+| Hold (0.6 s) | The context menu in Object and Edit Mode |
+| Two-finger tap | Undo |
+
+## While a tool is running
+
+Move, Rotate, Scale, Bevel, Inset, Loop Cut, Knife and the rest show a bar with **Confirm** and **Cancel**. A tap in the view never ends a tool by accident.
+
+| Gesture | A tool that sets a value (Bevel width, Inset, a move) | A tool that points (Loop Cut's ring) |
+|---|---|---|
+| One-finger (or Pencil) drag | Changes the value by how far you drag; never confirms | Points: the ring follows |
+| Tap | Nothing | Moves the pointer there |
+| Two-finger tap | Cancel | Cancel |
+| Two-finger drag or pinch | Pans or zooms the **view**, and leaves the tool's value alone | Same |
+| Two fingers during Fly or Walk | Nothing (end them with the bar or a keyboard) | |
+| Bar buttons | Confirm, Cancel and the tool's own options (Clamp, Segments, Affect, axis...) | Same |
+
+## Pies
+
+The -=S=- pies (Sculpt, the modeling pie in Edit Mode, Grease Pencil Draw) open with a Pencil squeeze, a controller's stick click or a tap on the puck's stick. Blender's own pies (the mode pie, keyboard pies) show as native pies.
+
+| Gesture | -=S=- pies | Blender's pies |
+|---|---|---|
+| Tap an entry | Picks it | Picks it |
+| Press, drag to an entry, release | Picks it | Picks it |
+| Tap the center | **Next palette** (Sculpt, Move, Select, Edit, Cloth, Paint...) | Closes the pie |
+| Long press the center | Edits the palettes | |
+| Touch (or hover over) a slot | Fans out its alternates (up to three) | |
+| Long press an empty slot | Fills it | |
+| Reopening | Opens on the palette you used last, even after a relaunch | |
+
+## The Touch interface's own controls
+
+### Top row and header
+
+| Gesture | Control | What it does |
+|---|---|---|
+| Tap | S menu, New, Open, Save, Import, Export, Menus, workspace, Scene, Render, Help, Preferences, controller icon | Opens or runs it (Import opens the file picker at once) |
+| Tap | Mode button | The object's modes |
+| Tap | Editor menus (the More dots) | View, Select, Add, Object and the other editor menus |
+| Tap | Snap, Proportional Editing, Gizmos, Overlays | Turns it on or off |
+| **Hold** | Snap | What to snap to |
+| **Hold** | Proportional Editing | The falloff curves (and Connected Only, Projected, size in Edit Mode) |
+| Tap | Mode button (hand or Pencil) | With the Pencil: switches to Pencil mode. With a finger: in Touch mode it shows how; in Pencil mode it switches back to Touch mode |
+| **Hold** | Gizmos | The Gizmos popover, with the **Puck** and **Undo and Redo** switches |
+| **Hold** | Overlays | The Viewport Overlays popover |
+| Tap / hold | Viewport Shading | Tap: Wireframe, Solid, Material Preview, Rendered. Hold: shading options |
+| Tap | Transform Orientation, Pivot Point | The list of choices |
+| Tap | Selectability & Visibility | One row per object type: selectable and visible |
+| VoiceOver | Any tap-or-hold button | The hold is the VoiceOver action "Options" |
+
+### Sculpt Mode's controls
+
+| Gesture | Control | What it does |
+|---|---|---|
+| Tap | **Symmetry** | Switches the mirror on (X, or the axes you used last) or off |
+| **Hold** | Symmetry | Blender's Symmetry options (Mirror, Lock, Tiling...) without switching anything |
+| Tap | Subdivision | Multiresolution: level, Subdivide, Rebuild, Delete Higher and Lower |
+| Tap / drag | Radius, Strength, Hardness | Tap to type a number, drag to scrub |
+
+### Tool column, Undo and Redo
+
+| Gesture | Where | What it does |
+|---|---|---|
+| Tap | Tools button | Folds or unfolds the column (it starts folded) |
+| Tap | A tool | Makes it the active tool |
+| **Hold** | A tool that heads a group | The group's other tools (for example Select Box, Circle, Lasso, Tweak) |
+| One-finger drag | The column | Scrolls it, with a soft glow following your finger |
+| Tap | Undo, Redo arrows | Undo, Redo (hidden by default since beta 1.04: turn them on in the Gizmos popover) |
+
+### Dock, drawer and sidebar
+
+| Gesture | Where | What it does |
+|---|---|---|
+| Tap | Outliner and Properties buttons in the dock | Opens or closes them |
+| Tap | Editors button | The editor list (Show in the Drawer, full screen...) |
+| Drag | The drawer's top edge | Resizes the drawer (up to two thirds of the screen); drag down to hide it |
+| Tap | Drawer tabs | Switches the drawer's editor |
+| Tap | Fill Screen, Exit Full Screen | The drawer's editor full screen and back |
+| Tap | 3D sidebar tabs, More button | Switches the sidebar's tab; More lists add-on tabs |
+
+### Properties and other panels
+
+| Gesture | Control | What it does |
+|---|---|---|
+| Tap / swipe | Tab rail | Picks a tab; a swipe along the rail steps to the next or previous one |
+| One-finger drag | Panel | Scrolls |
+| Tap | Section header | Opens or closes the section |
+| Drag across | Section headers | Opens or closes every header you pass |
+| Long press | Any property | Blender's property menu: Insert Keyframe, Reset to Default, Copy Data Path... |
+| Tap | Keyframe dot | Inserts a key; tap again to delete it |
+| Hold, then drag across | Switches and checkboxes | Sets them all like the first one |
+| Tap or drag across | Segmented control | Picks the segment under the finger |
+| **Hold** | A button with a corner triangle | Its hold action (never also the tap) |
+| Hold, then drag | A modifier card's grip | Reorders the modifier stack |
+| Tap / hold-drag / long press | Color swatch | Opens the color picker / drags the color to another swatch / Copy and Paste |
+| Drag starting on it | Color wheel or value bar | Changes the color (the panel does not scroll) |
+| Tap / drag / hold | Color ramp | Picks a stop / moves it / adds a stop on an empty track or opens a stop's menu |
+| Tap / drag / pinch / hold | Curve widget | Adds a point on empty space / moves a point / pans or zooms / opens the menu |
+| Tap / double tap / hold-drag / hold | Lists (vertex groups, material slots...) | Picks / renames / reorders / opens the row's menu |
+
+### Number fields
+
+| Gesture | What it does |
+|---|---|
+| Tap | Opens the number pad: type a value, with units |
+| Drag sideways | Scrubs the value (Shift on the puck or a keyboard: finer; Ctrl: snaps) |
+| Hold, drag down over several fields, then sideways | Edits them together (X, Y and Z at once) |
+| Tap outside the number pad | Applies the value |
+
+### Menus, sheets and search
+
+| Gesture | What it does |
+|---|---|
+| Tap a row | Picks it; a submenu row slides its submenu in |
+| Press the button, drag, release on a row | Picks it |
+| Rest a finger on a row for 0.6 s | The row's right-click menu (Add to Quick Favorites...) |
+| Tap outside, or swipe down | Closes a sheet (settings, Save, welcome) as Cancel |
+| Tap the search field | Shows the keyboard (it does not pop up on its own) |
+
+### The puck
+
+The puck is a small floating control with Shift (top), Ctrl (right), Alt (bottom) and the Quick Menu (left), and an on-screen stick with L1 and L2 above it. From beta 1.05 it shows by default as its small dot at the lower left, and a hardware keyboard no longer hides it (in 1.04 it started hidden). Show or hide it with the Puck switch in the Gizmos popover (hold Gizmos).
+
+| Gesture | Part | What it does |
+|---|---|---|
+| Tap | Shift, Ctrl, Alt | Holds the key for your next touch |
+| Double tap | Shift, Ctrl, Alt | Locks it on (a small lock shows) |
+| Hold | Shift, Ctrl, Alt | Holds it like a held key while another finger works |
+| Tap | Quick Menu | Quick Favorites |
+| Hold, drag, release | Quick Menu | Blender's mode pie |
+| Drag | Center | Moves the puck (it remembers where) |
+| Tap | Center | Shrinks it to a dot, or grows it back |
+| Hold the center, then a second finger | Center | Resizes the puck |
+| Push | On-screen stick | **Orbits the view** around the selection; with L1 held it sets the brush size |
+| Tap | On-screen stick | The stick click: opens the mode's pie, picks in an open pie, or confirms a running tool |
+| Push | Stick, while a move, rotate or scale runs | The **axis puck**: up Z, right Y, down X (Blender's X, Y and Z keys). Its left button frames the selection without moving it; a tap on its center confirms (1.04) |
+| Hold | L1, L2 | Edit Mode: L1 vertex, L1+L2 edge, L2 face. Sculpt and paint: L1 size, L1+L2 strength |
+
+## The Outliner
+
+| Gesture | What it does |
+|---|---|
+| Tap a row | Selects it (Ctrl extends, Shift selects a range) |
+| Tap the arrow | Opens or closes the row |
+| Double tap the name | Renames it |
+| Tap the eye, camera or checkbox | Hides, turns off in renders, or excludes a collection, without selecting |
+| Hold, then drag a row | Onto a collection: moves it there; onto an object: parents it |
+| Long press | The item's Outliner menu |
+| Pinch | Scales the text and rows |
+
+## Node editors, animation editors, Sequencer, Image and Movie Clip
+
+These editors draw on a native canvas and follow one rule: **a finger on empty space pans, a finger on an item moves it** (a node, a key, a strip, a handle). The Pencil on empty space box-selects. They work the same in Touch mode and Pencil mode for now.
+
+| Gesture | What it does |
+|---|---|
+| One-finger drag on empty space | Pans |
+| One-finger drag on an item | Moves it, links it or slides it (reaches about 22 pt) |
+| One-finger drag where a click paints (Image Paint, the Sequencer's Blade) | Pans; only the Pencil paints or cuts |
+| Tap | Selects (a tap on empty space deselects) |
+| Double tap on empty space | View All |
+| Double tap on an item | Blender's double click there (enter a node group, rename a channel) |
+| Long press | The editor's context menu at your finger |
+
+| Editor | Gesture | What it does |
+|---|---|---|
+| Node editors | Tap a node / empty space | Selects it / deselects all |
+| | Tap a control inside a node | Opens just that control: a pull-down its menu, a number the number pad, a checkbox flips (1.05) |
+| | Tap a node's label, or the active node again | The node's settings in a popover |
+| | Double tap a group node | Enters the group |
+| | Drag from a header / socket / edge | Moves the node / draws a link (drop on empty space for link search) / resizes |
+| | Long press a node / empty space | The node menu / the Add sheet |
+| | Hold a socket | The socket's tooltip |
+| | Tool strip (Cut Links, Mute Links, Add Reroute, Lasso, Circle, Annotate) | A drag is the tool's stroke |
+| Dope Sheet, Timeline | Tap / drag a key | Selects / moves it; long press opens the context menu |
+| Graph Editor | Drag a key or handle | Moves it; elsewhere pans; long press: the context menu |
+| NLA | Drag a strip | Moves it |
+| Channel lists | Tap / double tap a name | Selects / renames it |
+| | Drag | Scrolls (the Pencil box-selects) |
+| | Long press a row | Its channel menu (Grease Pencil layers too) |
+| | Search field | Channel search, with Invert |
+| Frame strip | Tap or drag | Sets the frame or scrubs |
+| | Tap / drag / double tap / long press a marker | Selects / moves / renames it / its Marker menu |
+| Sequencer | Tap / drag a strip | Selects / moves it in time |
+| | Blade tool | The Pencil's tap cuts; a finger pans |
+| | Channel rows | Tap mute or lock; long press for the channel's settings |
+| Image and UV editor | Tool column | The Image Editor's tools in a native column, in the main view and the drawer (1.05) |
+| | Drag a UV (Tweak) or the Move gizmo | Moves the UVs; on empty space pans |
+| | Mask mode: drag a point | Slides it |
+| | Paint mode | Fingers pan; only the Pencil paints |
+| | Double tap | Frames the selected UVs, else the whole image |
+| Movie Clip | Drag a marker / point | Moves it; elsewhere pans |
+
+## 2D drawing views
+
+Since beta 1.04, in files from the **2D Animation** and **Storyboarding** templates the view stays flat to the camera:
+
+- A one-finger drag (where it would orbit), two fingers and the sticks **pan and zoom** inside the camera's frame, and never turn the view.
+- Only a drag on the navigation gizmo's ball turns it; the gizmo's **camera button** brings you back to the camera, centered and fitted.
+- The Pencil (and a finger in Touch mode) draws as always.
+- The gizmo's ball drag works on the iPad in every file.
+
+## The sculpting style's own panels
+
+| Gesture | Control | What it does |
+|---|---|---|
+| Tap | Objects, Divide, Brush buttons | Opens the panel; tap again to close; several can be open |
+| Tap / tap again | An object row | Sculpts that object / renames it |
+| Tap | Folder, eye | Opens or closes the folder / hides or shows the object |
+| Lift a row and drop it | Between rows, on a folder, on another object | Moves it / files it in the folder / **joins** it into the other object |
+| Tap / hold | Symmetry | Switches the mirror / the axis menu |
+| Tap | Divide buttons | Divide, Reconstruct, levels, Delete Higher |

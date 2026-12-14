@@ -13,6 +13,7 @@
   <a href="https://testflight.apple.com/join/xrTsUMHr"><b>Join the beta on TestFlight</b></a> (down for now) ·
   <a href="doc/ipad/INSTALL.md"><b>How to install</b></a> ·
   <a href="doc/ipad/DIFFERENCES.md"><b>What's different from Blender</b></a> ·
+  <a href="doc/ipad/guide/README.md"><b>The -=S=- guide</b></a> ·
   <a href="https://github.com/arshlevon/-S-/issues"><b>Report a bug</b></a> ·
   <a href="doc/ipad/BUILDING.md">Build from source</a> ·
   <a href="https://buy.stripe.com/28E4gz2j55w1cJS1kn8k800">Buy Me Coffee</a>
@@ -52,6 +53,9 @@ Everything -=S=- changes compared with desktop Blender 5.3 (the Touch interface,
 gestures, sculpting on the GPU, files, USD and sound), what works differently or isn't available
 on the iPad yet, and the roadmap of what's planned, is in
 **[What's different from Blender](doc/ipad/DIFFERENCES.md)**.
+
+For every icon, touch gesture, Apple Pencil and game controller control, and keyboard shortcut, see
+**[the -=S=- guide](doc/ipad/guide/README.md)** (also as one [PDF](doc/ipad/guide/S-Guide.pdf)).
 
 ## Beta status
 
