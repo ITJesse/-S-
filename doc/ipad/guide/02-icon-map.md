@@ -7,7 +7,7 @@ Every icon on the Touch interface's tool column, pies, top row and mode row, mod
 - **The tool column** (the left side of the 3D view, and from beta 1.05 the Image Editor and the Sequencer too) shows Blender's own toolbar icons in their own colors. The tool in use is lit: its icon turns yellow (#FFB02B) on a blue glass glow. Some buttons hold a group of tools: **hold** the button to pick another tool from the group (marked "In the hold menu" below).
 - **The pies** (squeeze the Pencil, click the controller's stick, or tap the puck's stick) use Apple's SF Symbols, picked from each entry's name, and the app's own mask picture for the Mask. There are seven: Sculpt, Modeling (Edit Mode), and Grease Pencil's Draw, Sculpt, Weight Paint, Vertex Paint and Edit pies (the last four from beta 1.05). Pies can be edited on the iPad; this map shows them as they ship.
 - **The top row and the mode row** use SF Symbols where Blender's icon has one, else Blender's own icon.
-- The node editors and the Video Sequencer have no icon column: their tools are a row of words.
+- The node editors show their tools as a row of words, and so does the Sequencer's timeline in the drawer. <mark>The Sequencer as the main editor, and its Preview in the drawer, have icon columns (1.05).</mark>
 - The Desktop style shows Blender's own interface and icons, exactly as on a computer.
 
 > The tool column shows while a 3D view is the main editor. <mark>From beta 1.05 the Image Editor has one too, both as the main editor and in the drawer, and the Sequencer's tools are native columns.</mark>
@@ -498,7 +498,7 @@ Every icon on the Touch interface's tool column, pies, top row and mode row, mod
 
 | Icon | Name | What it does | Notes |
 |---|---|---|---|
-| <img src="icons/ops.paint.weight_sample.svg" width="32" height="32" alt=""> | **Sample** | Samples a value from the surface. | View; Blender toolbar icon |
+| <img src="icons/ops.paint.weight_sample.svg" width="32" height="32" alt=""> | **Sample** | Samples a value: from the surface, or a color in the Sequencer's preview. | View; Blender toolbar icon |
 | <img src="icons/ops.gpencil.draw.svg" width="32" height="32" alt=""> | **Annotate** | Draws free-hand notes over the scene (not part of the model). | View; Blender toolbar icon |
 | <img src="icons/ops.gpencil.draw.line.svg" width="32" height="32" alt=""> | **Annotate Line** | Draws straight annotation lines. | View; In the hold menu (hold the group's button); Blender toolbar icon |
 | <img src="icons/ops.gpencil.draw.poly.svg" width="32" height="32" alt=""> | **Annotate Polygon** | Draws annotation polylines, point by point. | View; In the hold menu (hold the group's button); Blender toolbar icon |
@@ -544,12 +544,42 @@ Every icon on the Touch interface's tool column, pies, top row and mode row, mod
 | <img src="icons/ops.gpencil.draw.poly.svg" width="32" height="32" alt=""> | **Annotate Polygon** | Draws annotation polylines, point by point. | Paint; In the hold menu (hold the group's button); Blender toolbar icon |
 | <img src="icons/ops.gpencil.draw.eraser.svg" width="32" height="32" alt=""> | **Annotate Eraser** | Erases annotation strokes. | Paint; In the hold menu (hold the group's button); Blender toolbar icon |
 
-### Node editors and Video Sequencer
+### Video Sequencer
+
+| Icon | Name | What it does | Notes |
+|---|---|---|---|
+| <img src="icons/ops.generic.select_box.svg" width="32" height="32" alt=""> | **Select Box** | Selects with a dragged box. | Timeline view; Blender toolbar icon |
+| <img src="icons/ops.generic.select_circle.svg" width="32" height="32" alt=""> | **Select Circle** | Selects with a circle brush. | Timeline view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.generic.select_lasso.svg" width="32" height="32" alt=""> | **Select Lasso** | Selects with a drawn lasso. | Timeline view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.sequencer.blade.svg" width="32" height="32" alt=""> | **Blade** | Cuts the strips where you tap. | Timeline view; Blender toolbar icon |
+| <img src="icons/ops.sequencer.slip.svg" width="32" height="32" alt=""> | **Slip** | Slides a strip's contents inside the strip. | Timeline view; Blender toolbar icon |
+| <img src="icons/ops.generic.select.svg" width="32" height="32" alt=""> | **Tweak** | Selects with a tap, moves with a drag (the default select tool). | Preview view; Blender toolbar icon |
+| <img src="icons/ops.generic.select_box.svg" width="32" height="32" alt=""> | **Select Box** | Selects with a dragged box. | Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.generic.select_circle.svg" width="32" height="32" alt=""> | **Select Circle** | Selects with a circle brush. | Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.generic.select_lasso.svg" width="32" height="32" alt=""> | **Select Lasso** | Selects with a drawn lasso. | Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.generic.cursor.svg" width="32" height="32" alt=""> | **Cursor** | Places the 3D cursor where you tap. | Preview view; Blender toolbar icon |
+| <img src="icons/ops.transform.translate.svg" width="32" height="32" alt=""> | **Move** | Moves the selection (with the move gizmo). | Preview view; Blender toolbar icon |
+| <img src="icons/ops.transform.rotate.svg" width="32" height="32" alt=""> | **Rotate** | Rotates the selection (with the rotate gizmo). | Preview view; Blender toolbar icon |
+| <img src="icons/ops.transform.resize.svg" width="32" height="32" alt=""> | **Scale** | Scales the selection (with the scale gizmo). | Preview view; Blender toolbar icon |
+| <img src="icons/ops.transform.transform.svg" width="32" height="32" alt=""> | **Transform** | Moves, rotates and scales with one gizmo. | Preview view; Blender toolbar icon |
+| <img src="icons/ops.paint.weight_sample.svg" width="32" height="32" alt=""> | **Sample** | Samples a value: from the surface, or a color in the Sequencer's preview. | Preview view; Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.svg" width="32" height="32" alt=""> | **Annotate** | Draws free-hand notes over the scene (not part of the model). | Preview view; Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.line.svg" width="32" height="32" alt=""> | **Annotate Line** | Draws straight annotation lines. | Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.poly.svg" width="32" height="32" alt=""> | **Annotate Polygon** | Draws annotation polylines, point by point. | Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.eraser.svg" width="32" height="32" alt=""> | **Annotate Eraser** | Erases annotation strokes. | Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.generic.select_box.svg" width="32" height="32" alt=""> | **Select Box** | Selects with a dragged box. | Timeline and Preview view; Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.svg" width="32" height="32" alt=""> | **Annotate** | Draws free-hand notes over the scene (not part of the model). | Timeline and Preview view; Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.line.svg" width="32" height="32" alt=""> | **Annotate Line** | Draws straight annotation lines. | Timeline and Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.poly.svg" width="32" height="32" alt=""> | **Annotate Polygon** | Draws annotation polylines, point by point. | Timeline and Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.gpencil.draw.eraser.svg" width="32" height="32" alt=""> | **Annotate Eraser** | Erases annotation strokes. | Timeline and Preview view; In the hold menu (hold the group's button); Blender toolbar icon |
+| <img src="icons/ops.sequencer.blade.svg" width="32" height="32" alt=""> | **Blade** | Cuts the strips where you tap. | Timeline and Preview view; Blender toolbar icon |
+
+### Node editors, and the Sequencer's timeline in the drawer
 
 | Icon | Name | What it does | Notes |
 |---|---|---|---|
 | <em>words</em> | **Node editors: Select, Cut Links, Mute Links, Add Reroute, Lasso, Circle, Annotate** | The node editors' tools, shown as words. | words, no icon |
-| <em>words</em> | **Video Sequencer: Select, Blade, Slip** | The Sequencer's tools, shown as words. | words, no icon |
+| <em>words</em> | **Video Sequencer in the drawer: Select, Blade, Slip** | The Sequencer timeline's tools in the drawer, shown as words. | words, no icon |
 
 ### Sculpt pie
 

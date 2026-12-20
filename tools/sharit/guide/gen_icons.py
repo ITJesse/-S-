@@ -70,7 +70,8 @@ PART = [
  ('Edit Mode: Point Cloud', ['Edit Mode (Point Cloud)']),
  ('Pose Mode', ['Pose Mode']), ('Particle Edit', ['Particle Edit']), ('Curves: Sculpt Mode', ['Curves: Sculpt Mode']),
  ('Image Editor', ['Image Editor: View', 'Image Editor: UV', 'Image Editor: Mask', 'Image Editor: Paint']),
- ("Node editors and Video Sequencer", ["2D editors' tool controls"]),
+ ('Video Sequencer', ['Video Sequencer: Timeline', 'Video Sequencer: Preview', 'Video Sequencer: Timeline and Preview']),
+ ("Node editors, and the Sequencer's timeline in the drawer", ["2D editors' tool controls"]),
 ]
 _groups = list(dict.fromkeys(r['group'] for r in rows))
 for _title in ['Sculpt pie', 'Modeling pie', 'Grease Pencil Draw pie', 'Grease Pencil Sculpt pie',
@@ -99,6 +100,7 @@ for title, groups in PART:
                 notes.insert(0, g.split(': ', 1)[1])
             if g == 'Mode row (Sculpt)': notes.insert(0, 'Sculpt Mode only')
             if g.startswith('Image Editor'): notes.insert(0, g.split(': ')[1])
+            if g.startswith('Video Sequencer: '): notes.insert(0, g.split(': ')[1] + ' view')
             fn, kind = icon_file(r['image'])
             meaning = M.get(name)
             if meaning is None: missing.add(name); meaning = ''

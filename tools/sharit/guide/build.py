@@ -7,7 +7,10 @@ from mdhtml import convert
 G = sys.argv[1]
 ORDER = ['01-whats-different.md', '02-icon-map.md', '03-touch-gestures.md',
          '04-pencil-and-controller.md', '05-keyboard-and-mouse.md']
-LINKS = {f: '#' + f[:-3] for f in ORDER}
+# A link to a heading in another chapter goes straight to that heading (one page, one '#'):
+# those come first, before a chapter's own link.
+LINKS = {f + '#': '#' for f in ORDER}
+LINKS.update({f: '#' + f[:-3] for f in ORDER})
 LINKS['README.md'] = '#top'
 LINKS['../INSTALL.md'] = 'https://github.com/arshlevon/-S-/blob/main/doc/ipad/INSTALL.md'
 import re as _re

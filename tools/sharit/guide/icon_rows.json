@@ -2683,9 +2683,184 @@
  {
   "sheet": "icon-key-5-pose-particle-curves-2d.png",
   "group": "2D editors' tool controls",
-  "tool": "Video Sequencer: Select, Blade, Slip",
+  "tool": "Video Sequencer in the drawer: Select, Blade, Slip",
   "image": "words, no icon (icon:nil)",
   "src": "source/blender/editors/sharit/sequencer/sharit_seq_tools.mm:159"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline",
+  "tool": "Select Box",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select_box.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline",
+  "tool": "Select Circle (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select_circle.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline",
+  "tool": "Select Lasso (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select_lasso.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline",
+  "tool": "Blade",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.sequencer.blade.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline",
+  "tool": "Slip",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.sequencer.slip.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Tweak",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Select Box (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select_box.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Select Circle (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select_circle.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Select Lasso (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select_lasso.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Cursor",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.cursor.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Move",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.transform.translate.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Rotate",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.transform.rotate.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Scale",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.transform.resize.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Transform",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.transform.transform.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Sample",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.paint.weight_sample.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Annotate",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Annotate Line (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.line.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Annotate Polygon (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.poly.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Preview",
+  "tool": "Annotate Eraser (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.eraser.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline and Preview",
+  "tool": "Select Box",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.generic.select_box.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline and Preview",
+  "tool": "Annotate",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline and Preview",
+  "tool": "Annotate Line (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.line.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline and Preview",
+  "tool": "Annotate Polygon (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.poly.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline and Preview",
+  "tool": "Annotate Eraser (hold menu)",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.gpencil.draw.eraser.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
+ },
+ {
+  "sheet": "sequencer",
+  "group": "Video Sequencer: Timeline and Preview",
+  "tool": "Blade",
+  "image": "Blender toolbar icon release/datafiles/icons/ops.sequencer.blade.dat",
+  "src": "scripts/startup/bl_ui/space_toolsystem_toolbar.py (SEQUENCER_PT_tools_active); source/blender/editors/sharit/sharit_touch_layout.mm (tool_panel_class), sharit_image_tools.mm"
  },
  {
   "sheet": "icon-key-5-pose-particle-curves-2d.png",
