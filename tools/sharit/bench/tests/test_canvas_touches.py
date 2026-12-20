@@ -146,8 +146,12 @@ PICKED = "result = sorted(o.name for o in bpy.data.objects if o.select_get())"
 
 def _channel_names(b):
     """The object rows the native channel list shows, by name (its row views' labels)."""
+    # (Only rows a finger can reach: a row the drawer shows partly below the window's edge is
+    # "shown" but takes no touch at its middle, 12-11.)
+    bottom = b.one(cls="SHOverlayWindow").frame[3] - 4.0
     return sorted({v.text for v in b.find(cls="SKLabel")
-                   if (v.text or "").startswith("E") and "Action" not in v.text})
+                   if (v.text or "").startswith("E") and "Action" not in v.text and
+                   v.frame[1] + v.frame[3] * 0.5 < bottom})
 
 
 def _tap_channel(b, name):
@@ -170,6 +174,12 @@ def _dope_filter(b, code):
     time.sleep(1.0)
 
 
+def _channel_region_span(b):
+    """The channel list's top and bottom on screen (its native column's frame), in points."""
+    x, y, w, h = b.one(cls="SHAnimChannelsView").frame
+    return y, y + h
+
+
 def test_finger_tap_in_a_channel_list(b):
     """A finger's tap on a channel's name is Blender's click there (`anim.channels_click`, which
     selects that row's object alone): every tap selects exactly the row the user sees, by name,
@@ -180,7 +190,10 @@ def test_finger_tap_in_a_channel_list(b):
     assert len(shown) >= 3, shown
     for name in shown[:3]:
         assert _tap_channel(b, name) == [name], (name, b.py(PICKED))
-    b.drag((p[0], p[1] + 120.0), (p[0], p[1] - 200.0), ms=600)
+    # (Inside the channel region however tall the drawer is: from its center + 120 the start fell
+    # below the window when the region was under ~240 pt, 12-11.)
+    top, bottom = _channel_region_span(b)
+    b.drag((p[0], min(p[1] + 120.0, bottom - 8.0)), (p[0], max(p[1] - 200.0, top + 8.0)), ms=600)
     time.sleep(1.0)
     scrolled = _channel_names(b)
     assert scrolled[0] != shown[0], "the list did not scroll (%r)" % scrolled

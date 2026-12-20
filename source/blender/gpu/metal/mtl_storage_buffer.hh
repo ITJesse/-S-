@@ -63,6 +63,9 @@ class MTLStorageBuf : public StorageBuf {
   /* Synchronization event for host reads. */
   id<MTLSharedEvent> gpu_write_fence_ = nil;
   uint64_t host_read_signal_value_ = 0;
+  /* -=S=- gp-present (12-10), `gp_storagebuf_wait`: on unified memory, the main commit that holds
+   * the GPU's last write before #async_flush_to_host (0: none recorded; #read waits for all). */
+  uint64_t host_read_commit_ = 0;
 
  public:
   MTLStorageBuf(size_t size, GPUUsageType usage, const char *name);

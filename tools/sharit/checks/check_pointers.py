@@ -58,6 +58,17 @@ ACCEPTED = {
         "Roots (-=S=- 12-06): the context's data made by roots_from_context(C) at the start of one build or refresh pass, passed down by reference and dropped at its end; never kept in a host",
     "source/blender/editors/sharit/sharit_panel_bind.hh:object":
         "Roots (-=S=- 12-06): the context's data made by roots_from_context(C) at the start of one build or refresh pass, passed down by reference and dropped at its end; never kept in a host",
+    "source/blender/editors/sharit/sharit_panel_bind.hh:active_action":  # -=S=- (editors, 12-11)
+        "Roots (-=S=- 12-06): the context's data made by roots_from_context(C) at the start of one build or refresh pass, passed down by reference and dropped at its end; never kept in a host",
+    # -=S=- (interface, 12-14)
+    "source/blender/editors/sharit/sharit_panel_bind.hh:active_node":
+        "Roots (-=S=- 12-06): the context's data made by roots_from_context(C) at the start of one build or refresh pass, passed down by reference and dropped at its end; never kept in a host",
+    # -=S=- (interface, 12-14)
+    "source/blender/editors/sharit/sharit_panel_bind.hh:active_fcurve":
+        "Roots (-=S=- 12-06): the context's data made by roots_from_context(C) at the start of one build or refresh pass, passed down by reference and dropped at its end; never kept in a host",
+    # -=S=- (interface, 12-14)
+    "source/blender/editors/sharit/sharit_panel_bind.hh:active_keyframe":
+        "Roots (-=S=- 12-06): the context's data made by roots_from_context(C) at the start of one build or refresh pass, passed down by reference and dropped at its end; never kept in a host",
     "source/blender/editors/sharit/sharit_panel_bind.hh:scene":
         "Roots (-=S=- 12-06): the context's data made by roots_from_context(C) at the start of one build or refresh pass, passed down by reference and dropped at its end; never kept in a host",
     "source/blender/editors/sharit/sharit_panel_bind.hh:view_layer":

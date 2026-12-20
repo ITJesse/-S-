@@ -107,7 +107,11 @@ def listing_json():
     items = []
     for mod in addon_utils.modules(refresh=False):
         module_name = mod.__name__
-        is_enabled = module_name in used
+        # -=S=- (interface, 12-11) On only when Blender has it loaded too: one that failed at
+        # start-up stays in the preferences (`addon_utils.reset_all` enables without
+        # `default_set`) and showed on while it wasn't there (audio's test, 12-11). A tap on it
+        # tries again (`preferences.addon_enable`), and a failure takes it out of them.
+        is_enabled = module_name in used and addon_utils.check(module_name)[1]
         if enabled_only and not is_enabled:
             continue
         is_extension = addon_utils.check_extension(module_name)

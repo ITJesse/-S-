@@ -28,6 +28,8 @@
 
 #import "SKButton.h"
 #import "SKLabel.h"
+#import "SKNumberField.h"
+#import "SKNumberPad.h"
 #import "SKTextField.h"
 #import "SKTheme.h"
 
@@ -78,6 +80,7 @@
 #include "sharit_door.hh"
 #include "sharit_editor_canvas.hh"
 #include "sharit_panel_bind.hh"
+#include "sharit_panel_desc.hh" /* -=S=- (editors, 12-11) panel_set_register */
 
 
 namespace blender::ed::sharit {
@@ -679,6 +682,21 @@ bool nla_region_overlay_covered(const bContext *C, ARegion *region)
  * buttons in Blender's own drawing, which doesn't run under the column).
  * \{ */
 
+/** (editors, 12-11: the Grease Pencil keyframing audit, item 5) One of the controls Blender's row
+ * adds with View > Show Sliders (`ANIM_channel_draw_widgets`' sliders: a Grease Pencil layer's
+ * onion-skin and masks switches and its opacity, an F-Curve's value, a shape key's value), as
+ * Blender's own button of the row has it: its property, its value, its icon for its state. */
+struct AnimRowSlider {
+  std::string prop;     /* The RNA property's identifier. */
+  int array_index = -1; /* Blender's button's `rnaindex`. */
+  std::string name;     /* The property's name (VoiceOver, the pad's label). */
+  bool toggle = false, on = false;
+  std::string icon;     /* A switch: its icon as Blender's button draws it now. */
+  bool integer = false;
+  double value = 0.0, hard_min = 0.0, hard_max = 1.0, soft_min = 0.0, soft_max = 1.0, step = 0.1;
+  int precision = 3;
+};
+
 struct AnimChannelRow {
   std::string name;
   float indent_pt = 0.0f;
@@ -703,6 +721,8 @@ struct AnimChannelRow {
   float top_pt = 0.0f, height_pt = 0.0f; /* In the column, from its top. */
   int index = -1;        /* Blender's own index of the row in its filtered list. */
   bool renaming = false; /* Blender's rename (`renameIndex`, set by `anim.channels_rename`). */
+  /* With Show Sliders on: Blender's row's sliders, right to left from the extras (#anim_row_sliders). */
+  std::vector<AnimRowSlider> sliders;
 };
 
 /** Development (the canvas's text): the last tap on a native toggle, as Blender's button ran it. */
@@ -756,6 +776,25 @@ static void anim_row_toggles(bAnimContext &ac,
 
 /** The Graph Editor's colour band's width before the eye (Blender's GRAPH_COLOR_BAND_WIDTH, in points). */
 static constexpr float k_anim_band_pt = 5.0f;
+/** A slider's value field's width in a row (a switch takes a toggle's width). */
+static constexpr float k_anim_slider_pt = 64.0f;
+/** The least width a row's name keeps beside its sliders. */
+static constexpr float k_anim_name_least_pt = 60.0f;
+
+/** View > Show Sliders, as Blender's channel draw asks it (`ANIM_channel_draw_widgets`). */
+static bool anim_sliders_shown(const bAnimContext &ac)
+{
+  if (ac.sl == nullptr) {
+    return false;
+  }
+  if (ac.spacetype == SPACE_ACTION) {
+    return (reinterpret_cast<const SpaceAction *>(ac.sl)->flag & SACTION_SLIDERS) != 0;
+  }
+  if (ac.spacetype == SPACE_GRAPH) {
+    return (reinterpret_cast<const SpaceGraph *>(ac.sl)->flag & SIPO_SLIDERS) != 0;
+  }
+  return false;
+}
 
 }  // namespace blender::ed::sharit
 
@@ -774,6 +813,11 @@ static const CGFloat k_anim_triangle_pt = 26.0; /* The expand triangle's touch w
 @property(nonatomic, strong) UIView *band;
 @property(nonatomic, strong) NSMutableArray<SKToggleButton *> *leftToggles;
 @property(nonatomic, strong) NSMutableArray<UIView *> *extraViews;
+/* (Show Sliders) Blender's row's sliders, right to left from the extras: switches
+ * (SKToggleButton) and values (SKNumberField). */
+@property(nonatomic, strong) NSMutableArray<UIView *> *sliderViews;
+@property(nonatomic, strong) NSMutableArray<NSString *> *sliderProps; /* (Each slider view's property.) */
+@property(nonatomic, copy) void (^onSliderDone)(NSInteger slider, double value);
 @property(nonatomic) CGFloat indent;
 @end
 
@@ -885,6 +929,8 @@ static SKToggleButton *anim_toggle_make(const int setting)
     [self addSubview:_band];
     _leftToggles = [NSMutableArray array];
     _extraViews = [NSMutableArray array];
+    _sliderViews = [NSMutableArray array];
+    _sliderProps = [NSMutableArray array];
     self.isAccessibilityElement = YES;
   }
   return self;
@@ -911,7 +957,31 @@ static SKToggleButton *anim_toggle_make(const int setting)
   }
   /* Right to left: lock, mute, then the extras (solo or Push Down, a layer's visibility, the
    * modifiers' switch, the pin). */
-  const CGFloat right = size.width - CGFloat(2 + _extraViews.count) * k_anim_toggle_pt;
+  CGFloat right = size.width - CGFloat(2 + _extraViews.count) * k_anim_toggle_pt;
+  /* Then Blender's sliders (Show Sliders), right to left in the order its row makes them. */
+  /* -=S=- (editors, 12-15) The name keeps a least width. In a row too narrow for the name and
+   * all its sliders, the switches give way first (they are in the Properties editor's layer
+   * list too), then values from the left; the value (a layer's Opacity) is what Show Sliders
+   * is for. A 2D Animation layer's name was cut to 13 pt, about one letter, by its Opacity field
+   * and two switches in a 300 pt list. (The tap code follows the same rule.) */
+  CGFloat need = 0.0;
+  for (UIView *v in _sliderViews) {
+    need += [v isKindOfClass:SKNumberField.class] ? blender::ed::sharit::k_anim_slider_pt : k_anim_toggle_pt;
+  }
+  const BOOL all = right - need - x >= blender::ed::sharit::k_anim_name_least_pt;
+  for (UIView *v in _sliderViews) {
+    const BOOL field = [v isKindOfClass:SKNumberField.class];
+    const CGFloat w = field ? blender::ed::sharit::k_anim_slider_pt : k_anim_toggle_pt;
+    const BOOL room = all ||
+                      (field && right - w - x >= blender::ed::sharit::k_anim_name_least_pt);
+    v.hidden = !room;
+    if (!room) {
+      continue;
+    }
+    right -= w;
+    v.frame = field ? CGRectMake(right + 2.0, 4.0, w - 4.0, MAX(size.height - 8.0, 0.0)) :
+                      CGRectMake(right, 0.0, w, size.height);
+  }
   _name.frame = CGRectMake(x, 0.0, MAX(right - x, 0.0), size.height);
   _lock.frame = CGRectMake(size.width - k_anim_toggle_pt, 0.0, k_anim_toggle_pt, size.height);
   _mute.frame = CGRectMake(size.width - 2.0 * k_anim_toggle_pt, 0.0, k_anim_toggle_pt, size.height);
@@ -959,6 +1029,86 @@ static SKToggleButton *anim_toggle_make(const int setting)
   };
   rebuild(_leftToggles, left, false);
   rebuild(_extraViews, extras, true);
+  [self setNeedsLayout];
+}
+
+/** The row's sliders (Show Sliders), made or reused by kind and property, with Blender's values. */
+- (void)setSliders:(const std::vector<blender::ed::sharit::AnimRowSlider> &)sliders
+{
+  bool same = _sliderViews.count == sliders.size();
+  for (NSUInteger i = 0; same && i < _sliderViews.count; i++) {
+    const bool is_field = [_sliderViews[i] isKindOfClass:SKNumberField.class];
+    same = is_field != sliders[i].toggle &&
+           [_sliderProps[i] isEqualToString:@(sliders[i].prop.c_str())];
+  }
+  if (!same) {
+    for (UIView *v in _sliderViews) {
+      [v removeFromSuperview];
+    }
+    [_sliderViews removeAllObjects];
+    [_sliderProps removeAllObjects];
+    for (NSUInteger i = 0; i < sliders.size(); i++) {
+      const blender::ed::sharit::AnimRowSlider &s = sliders[i];
+      UIView *v = nil;
+      if (s.toggle) {
+        SKToggleButton *b = [SKToggleButton buttonWithTitle:nil
+                                                       icon:@(s.icon.c_str())
+                                                      style:SKButtonStyleBareIcon];
+        b.tintsWhenOn = NO;
+        b.dragToggleEnabled = NO;
+        v = b;
+      }
+      else {
+        SKNumberField *f = [[SKNumberField alloc] initWithFrame:CGRectZero];
+        f.userInteractionEnabled = NO; /* (The canvas's tap opens its pad.) */
+        __weak SHAnimChannelRowView *weak_self = self;
+        const NSInteger slider = NSInteger(i);
+        [f addAction:[UIAction actionWithHandler:^(UIAction *action) {
+             SHAnimChannelRowView *row = weak_self;
+             SKNumberField *field = (SKNumberField *)action.sender;
+             if (row && row.onSliderDone && field) {
+               row.onSliderDone(slider, field.value);
+             }
+           }]
+              forControlEvents:UIControlEventEditingDidEnd];
+        v = f;
+      }
+      v.accessibilityLabel = @(s.name.c_str());
+      [self addSubview:v];
+      [_sliderViews addObject:v];
+      [_sliderProps addObject:@(s.prop.c_str())];
+    }
+  }
+  for (NSUInteger i = 0; i < _sliderViews.count; i++) {
+    const blender::ed::sharit::AnimRowSlider &s = sliders[i];
+    if ([_sliderViews[i] isKindOfClass:SKToggleButton.class]) {
+      SKToggleButton *b = (SKToggleButton *)_sliderViews[i];
+      /* (The state is Blender's icon for it: Blender's switches draw it so.) */
+      b.icon = @(s.icon.c_str());
+      b.onIcon = b.icon;
+      if (b.value != s.on) {
+        b.value = s.on;
+      }
+    }
+    else {
+      SKNumberField *f = (SKNumberField *)_sliderViews[i];
+      if (f.typedEditing || f.dragging || SKNumberPad.current != nil) {
+        continue; /* (Being typed: the pad's value stays until Done.) */
+      }
+      f.label = @(s.name.c_str());
+      f.integer = s.integer;
+      f.hardMin = s.hard_min;
+      f.hardMax = s.hard_max;
+      f.softMin = s.soft_min;
+      f.softMax = s.soft_max;
+      f.step = s.step;
+      f.precision = s.precision;
+      f.showsSlider = !s.integer && s.soft_max > s.soft_min;
+      if (f.value != s.value) {
+        f.value = s.value;
+      }
+    }
+  }
   _pushdown.hidden = ![_extraViews containsObject:_pushdown];
   _solo.hidden = YES; /* (Solo is one of the extras now.) */
   [self setNeedsLayout];
@@ -977,6 +1127,12 @@ static SKToggleButton *anim_toggle_make(const int setting)
  * outside Blender's field applies it) gives \a on_rename the row's index, its name when the edit
  * began and the text. */
 - (void)setOnRename:(void (^)(NSInteger index, NSString *name, NSString *text))on_rename;
+/** (Show Sliders) A row's value slider's pad was done: Blender's row index, its name, the slider's
+ * place in the row's list and the value. */
+- (void)setOnSlider:(void (^)(NSInteger index, NSString *name, NSInteger slider, double value))on_slider;
+/** (Show Sliders) Opens the number pad for the slider of Blender's row \a index; NO when it isn't
+ * shown. */
+- (BOOL)presentSlider:(NSInteger)slider ofRow:(NSInteger)index;
 /** Development (the canvas's text, for the checks): "anim channels 2: Cube|sel|open|-|unlock|@12.0+24.0|in 0.0;
  * ..." (each row's name, selection, expand state, mute, lock, top and height in points, indent). */
 - (NSString *)devState;
@@ -998,6 +1154,7 @@ static SKToggleButton *anim_toggle_make(const int setting)
   BOOL _renameDropped; /* (Blender ended the rename itself: the field goes without applying.) */
   NSInteger _renameEnded; /* (Applied, until Blender's next rows say the rename is over.) */
   void (^_onRename)(NSInteger index, NSString *name, NSString *text);
+  void (^_onSlider)(NSInteger index, NSString *name, NSInteger slider, double value);
   /* While the field is open, one on each of the scene's windows: a tap elsewhere ends it. */
   NSMutableArray<UITapGestureRecognizer *> *_renameOutside;
 }
@@ -1119,6 +1276,39 @@ static SKToggleButton *anim_toggle_make(const int setting)
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other
 {
   return YES;
+}
+
+- (void)setOnSlider:(void (^)(NSInteger index, NSString *name, NSInteger slider, double value))on_slider
+{
+  _onSlider = [on_slider copy];
+}
+
+- (BOOL)presentSlider:(NSInteger)slider ofRow:(NSInteger)index
+{
+  for (NSUInteger i = 0; i < _rowViews.count && i < _rows.size(); i++) {
+    if (_rows[i].index != index) {
+      continue;
+    }
+    SHAnimChannelRowView *view = _rowViews[i];
+    if (slider < 0 || NSUInteger(slider) >= view.sliderViews.count ||
+        ![view.sliderViews[slider] isKindOfClass:SKNumberField.class])
+    {
+      return NO;
+    }
+    SKNumberField *field = (SKNumberField *)view.sliderViews[slider];
+    /* A typed edit (its presenter shows the pad; Done commits it: EditingDidEnd); the keyboard
+     * when no pad came up. (`presentForField:` alone shows a pad with no edit: Done applied
+     * nothing, 12-11.) */
+    [field beginTypedEdit];
+    if (SKNumberPad.current == nil || SKNumberPad.current.field != field) {
+      if (field.isTypedEditing) {
+        [field cancelTypedEdit];
+      }
+      [field beginKeyboardEdit];
+    }
+    return YES;
+  }
+  return NO;
 }
 
 - (void)setOnRename:(void (^)(NSInteger index, NSString *name, NSString *text))on_rename
@@ -1248,6 +1438,18 @@ static SKToggleButton *anim_toggle_make(const int setting)
       view.mute.value = row.muted;
     }
     [view setLeft:row.left extras:row.extras];
+    [view setSliders:row.sliders];
+    {
+      __weak SHAnimChannelsView *weak_self = self;
+      const NSInteger row_index = row.index;
+      NSString *row_name = name;
+      view.onSliderDone = ^(NSInteger slider, double value) {
+        SHAnimChannelsView *strong = weak_self;
+        if (strong && strong->_onSlider) {
+          strong->_onSlider(row_index, row_name, slider, value);
+        }
+      };
+    }
     auto icon_set = [](SKToggleButton *b, const std::string &icon) {
       if (b != nil && !icon.empty()) {
         NSString *n = [NSString stringWithUTF8String:icon.c_str()];
@@ -1776,6 +1978,187 @@ static bool anim_channel_run_setting_button(bContext &C,
   return ran;
 }
 
+/** A button of Blender's row that is one of its Show Sliders controls: an RNA switch or value
+ * (not a setting's bit toggle, not the name). */
+static bool anim_slider_button(const ui::Button &but)
+{
+  if (but.rnaprop == nullptr || but.rnapoin.data == nullptr || but.bit) {
+    return false;
+  }
+  return ELEM(RNA_property_type(but.rnaprop), PROP_BOOLEAN, PROP_FLOAT, PROP_INT);
+}
+
+/** Blender's row's widgets (as #anim_channel_run_setting_button makes them, in a block no region
+ * shows), updated, for \a fn; then freed. */
+template<typename Fn>
+static void anim_with_row_block(
+    const bContext &C, bAnimContext &ac, ARegion &region, bAnimListElem *ale, const int index, Fn &&fn)
+{
+  ui::Block *block = ui::block_begin(
+      &C, CTX_data_scene(&C), CTX_wm_window(&C), nullptr, "sharit_anim_channel_sliders", ui::EmbossType::Emboss);
+  block->flag &= ~ui::BLOCK_LOOP;
+  block->auto_open = false;
+  const float ymax = ANIM_UI_get_first_channel_top(&region.v2d) - float(index) * ANIM_UI_get_channel_step();
+  rctf rect;
+  BLI_rctf_init(&rect, 0, region.v2d.cur.xmax, ymax - ANIM_UI_get_channel_height(), ymax);
+  anim_channel_draw_widgets_hidden(C, ac, ale, block, rect, index);
+  for (int64_t b = 0; b < block->buttons_ptrs.size(); b++) {
+    ui::button_update(block->buttons_ptrs[b].get());
+  }
+  fn(*block);
+  ui::block_free(&C, block);
+}
+
+/** (editors, 12-11: the Grease Pencil keyframing audit, item 5) With View > Show Sliders on, the
+ * controls Blender's row adds (#AnimRowSlider), in the order it makes them (right to left), from
+ * Blender's own buttons of the row: whatever its draw gives this kind of channel. None when off. */
+static std::vector<AnimRowSlider> anim_row_sliders(
+    const bContext &C, bAnimContext &ac, ARegion &region, bAnimListElem *ale, const int index)
+{
+  std::vector<AnimRowSlider> out;
+  if (!anim_sliders_shown(ac)) {
+    return out;
+  }
+  anim_with_row_block(C, ac, region, ale, index, [&](ui::Block &block) {
+    for (int64_t b = 0; b < block.buttons_ptrs.size(); b++) {
+      ui::Button &but = *block.buttons_ptrs[b];
+      if (!anim_slider_button(but)) {
+        continue;
+      }
+      AnimRowSlider s;
+      PointerRNA ptr = but.rnapoin;
+      PropertyRNA *prop = but.rnaprop;
+      const bool array = RNA_property_array_check(prop) && but.rnaindex >= 0;
+      s.prop = RNA_property_identifier(prop);
+      s.array_index = but.rnaindex;
+      s.name = RNA_property_ui_name(prop);
+      switch (RNA_property_type(prop)) {
+        case PROP_BOOLEAN:
+          s.toggle = true;
+          s.on = array ? RNA_property_boolean_get_index(&ptr, prop, but.rnaindex) :
+                         RNA_property_boolean_get(&ptr, prop);
+          s.icon = icon_name(int(but.icon) + int(but.iconadd));
+          break;
+        case PROP_INT: {
+          s.integer = true;
+          s.value = array ? RNA_property_int_get_index(&ptr, prop, but.rnaindex) :
+                            RNA_property_int_get(&ptr, prop);
+          int hmin = 0, hmax = 0, smin = 0, smax = 0, step = 1;
+          RNA_property_int_range(&ptr, prop, &hmin, &hmax);
+          RNA_property_int_ui_range(&ptr, prop, &smin, &smax, &step);
+          s.hard_min = hmin;
+          s.hard_max = hmax;
+          s.soft_min = smin;
+          s.soft_max = smax;
+          s.step = step;
+          s.precision = 0;
+          break;
+        }
+        default: {
+          s.value = array ? RNA_property_float_get_index(&ptr, prop, but.rnaindex) :
+                            RNA_property_float_get(&ptr, prop);
+          float hmin = 0.0f, hmax = 0.0f, smin = 0.0f, smax = 0.0f, step = 0.1f, precision = 3.0f;
+          RNA_property_float_range(&ptr, prop, &hmin, &hmax);
+          RNA_property_float_ui_range(&ptr, prop, &smin, &smax, &step, &precision);
+          s.hard_min = hmin;
+          s.hard_max = hmax;
+          s.soft_min = smin;
+          s.soft_max = smax;
+          s.step = step;
+          s.precision = std::max(int(precision), 1);
+          break;
+        }
+      }
+      out.push_back(s);
+    }
+  });
+  return out;
+}
+
+/** A row's slider runs Blender's own button for it (the property and array index, never the place):
+ * a switch as a click runs it, a value set as typed into it (`button_execute_value`): Blender's
+ * function with it (an F-Curve's slider keys the curve, `achannel_setting_slider_cb`), its undo
+ * step. True when the button ran. */
+static bool anim_channel_run_slider(bContext &C,
+                                    bAnimContext &ac,
+                                    ARegion &region,
+                                    bAnimListElem *ale,
+                                    const int index,
+                                    const AnimRowSlider &slider,
+                                    const double value)
+{
+  bool ran = false;
+  anim_with_row_block(C, ac, region, ale, index, [&](ui::Block &block) {
+    ui::Button *but = nullptr;
+    for (int64_t b = 0; b < block.buttons_ptrs.size() && but == nullptr; b++) {
+      ui::Button *bt = block.buttons_ptrs[b].get();
+      if (anim_slider_button(*bt) && bt->rnaindex == slider.array_index &&
+          slider.prop == RNA_property_identifier(bt->rnaprop))
+      {
+        but = bt;
+      }
+    }
+    if (but == nullptr || (but->flag & ui::BUT_DISABLED)) {
+      return;
+    }
+    BLI_addtail(&region.runtime->uiblocks, &block);
+    if (slider.toggle) {
+      ui::button_execute(&C, &region, but);
+    }
+    else {
+      ui::button_execute_value(&C, &region, but, value);
+    }
+    ui::button_undo_queue(but);
+    BLI_remlink(&region.runtime->uiblocks, &block);
+    ui::button_funcs_after_apply(&C);
+    ran = true;
+  });
+  g_anim_tap_trace = "slider " + slider.prop + (ran ? ": ran" : ": no button");
+  return ran;
+}
+
+/** A value slider's pad done (#SHAnimChannelsView's onSlider): the row at \a index, when it is
+ * still the one named \a name (the list may have changed), runs its \a slider-th slider. */
+static void anim_channel_slider_apply(bContext &C,
+                                      const eAnimFilter_Flags filter,
+                                      const int index,
+                                      const std::string &name,
+                                      const int slider,
+                                      const double value)
+{
+  ARegion *region = CTX_wm_region(&C);
+  bAnimContext ac;
+  g_anim_tap_trace = "slider done " + std::to_string(index) + " " + name + " #" +
+                     std::to_string(slider) + " " + std::to_string(value);
+  if (region == nullptr || !ANIM_animdata_get_context(&C, &ac)) {
+    g_anim_tap_trace += ": no context";
+    return;
+  }
+  ListBaseT<bAnimListElem> anim_data = {nullptr, nullptr};
+  ANIM_animdata_filter(&ac, &anim_data, filter, ac.data, eAnimCont_Types(ac.datatype));
+  bAnimListElem *ale = static_cast<bAnimListElem *>(
+      BLI_findlink(reinterpret_cast<ListBase *>(&anim_data), index));
+  const bAnimChannelType *acf = ale ? ANIM_channel_get_typeinfo(ale) : nullptr;
+  char now[256] = "";
+  if (acf && acf->name) {
+    acf->name(ale, now);
+  }
+  if (acf != nullptr && name == now) {
+    const std::vector<AnimRowSlider> sliders = anim_row_sliders(C, ac, *region, ale, index);
+    if (slider >= 0 && slider < int(sliders.size()) && !sliders[slider].toggle) {
+      anim_channel_run_slider(C, ac, *region, ale, index, sliders[slider], value);
+      ED_area_tag_redraw(CTX_wm_area(&C));
+    }
+    else {
+      g_anim_tap_trace += ": no slider of " + std::to_string(sliders.size());
+    }
+  }
+  else {
+    g_anim_tap_trace += std::string(": row now '") + now + "'";
+  }
+  ANIM_animdata_freelist(&anim_data);
+}
+
 class AnimChannelsGestures : public GestureHandler {
  public:
   ScrArea *area = nullptr;
@@ -1828,6 +2211,42 @@ class AnimChannelsGestures : public GestureHandler {
       }
       const float left_x = 6.0f + indent_pt + k_anim_triangle_pt + (has_band ? k_anim_band_pt : 0.0f);
       const int left_slot = x_pt >= left_x ? int((x_pt - left_x) / k_anim_toggle_pt) : -1;
+      /* (Show Sliders) Blender's sliders, right to left from the extras, as the row view lays them. */
+      if (anim_sliders_shown(ac)) {
+        const std::vector<AnimRowSlider> sliders = anim_row_sliders(C, ac, *region, ale, index);
+        float right = width_pt - float(2 + extras.size()) * k_anim_toggle_pt;
+        /* (12-15) In a row too narrow for the name and all its sliders the switches are not
+         * shown, then values from the left (the row view's layout): the touch is the name's. */
+        const float name_x = left_x + float(left.size()) * k_anim_toggle_pt;
+        float need = 0.0f;
+        for (const AnimRowSlider &sl : sliders) {
+          need += sl.toggle ? k_anim_toggle_pt : k_anim_slider_pt;
+        }
+        const bool all = right - need - name_x >= k_anim_name_least_pt;
+        for (int i = 0; i < int(sliders.size()); i++) {
+          const float w = sliders[i].toggle ? k_anim_toggle_pt : k_anim_slider_pt;
+          if (!all && (sliders[i].toggle || right - w - name_x < k_anim_name_least_pt)) {
+            continue;
+          }
+          if (x_pt >= right - w && x_pt < right) {
+            if (sliders[i].toggle) {
+              anim_channel_run_slider(C, ac, *region, ale, index, sliders[i], 0.0);
+              ED_area_tag_redraw(area);
+            }
+            else if (shared && shared->view) {
+              g_anim_tap_trace = "slider pad " + std::to_string(index) + " #" + std::to_string(i);
+              SHAnimChannelsView *view = shared->view;
+              const NSInteger row = index, slot = i;
+              dispatch_async(dispatch_get_main_queue(), ^{
+                [view presentSlider:slot ofRow:row];
+              });
+            }
+            ANIM_animdata_freelist(&anim_data);
+            return true;
+          }
+          right -= w;
+        }
+      }
       if (right_slot >= 2 && right_slot - 2 < int(extras.size()) &&
           extras[right_slot - 2] != k_toggle_pushdown)
       {
@@ -2063,6 +2482,7 @@ class AnimChannelsDrawer : public ContentDrawer {
             row.left_icons.assign(icons.begin() + 2, icons.begin() + 2 + row.left.size());
             row.extra_icons.assign(icons.begin() + 2 + row.left.size(), icons.end());
           }
+          row.sliders = anim_row_sliders(C, ac, *region, &ale, row_index);
           if (ale.type == ANIMTYPE_FCURVE && ale.data) {
             /* (Blender draws a baked curve's lock not at all, keeping its place.) */
             row.lock_drawn = static_cast<FCurve *>(ale.data)->bezt != nullptr;
@@ -2104,6 +2524,13 @@ class AnimChannelsDrawer : public ContentDrawer {
         const eAnimFilter_Flags filter = keep->spec->filter();
         canvas::call_in_region(*key, [filter, index, name_s, text_s](bContext &C) {
           anim_channel_rename_apply(C, filter, int(index), name_s, text_s);
+        });
+      }];
+      [keep->view setOnSlider:^(NSInteger index, NSString *name, NSInteger slider, double value) {
+        const std::string name_s = name.UTF8String ?: "";
+        const eAnimFilter_Flags filter = keep->spec->filter();
+        canvas::call_in_region(*key, [filter, index, name_s, slider, value](bContext &C) {
+          anim_channel_slider_apply(C, filter, int(index), name_s, int(slider), value);
         });
       }];
       [keep->view setFilter:filter_text
@@ -2180,6 +2607,310 @@ static std::unique_ptr<CanvasClient> make_graph_channels_client(ScrArea &area, A
 bool graph_channels_region_draw(const bContext *C, ARegion *region)
 {
   return region_draw(*C, *region, graph_native(C), make_graph_channels_client);
+}
+
+/** \} */
+
+/* -------------------------------------------------------------------- */
+/** \name The Dope Sheet's Sidebar in the Drawer
+ *
+ * -=S=- (editors, 12-11: decision 40; GP keyframing audit item 2) Blender's Dope Sheet sidebar
+ * (`space_dopesheet.py`: `DOPESHEET_PT_action`, `_action_slot`, `_custom_props_action`, the Grease
+ * Pencil `Layer` panel and its five sub-panels, `DOPESHEET_PT_ShapeKey`) as a native panel set,
+ * shown from the drawer bar's Sidebar button as the Movie Clip editor's (#frame_drawer_sidebar_native,
+ * `drawer_sidebar_set`): Blender's own sidebar stays closed in the drawer. The Layer panel's
+ * sub-panels are the Properties' Data tab's (`sharit_props_more_builtin.cc`), as Blender's share
+ * their draw code. One list, Blender's order; Blender's tabs (Action, View, Shape Key) show one at
+ * a time there by mode, so no category switch is needed. `main_space` is the drawer's Dope Sheet
+ * (`sharit_panel_bind.cc`), `active_action` Blender's context member.
+ * \{ */
+
+static constexpr const char *k_dopesheet_sidebar_set = "sidebar_dopesheet_editor";
+
+static const char *const k_dopesheet_sidebar = R"JSON(
+{
+ "root": "main_space",
+ "context": "main_editor",
+ "sections": [
+  {
+   "id": "DOPESHEET_PT_action",
+   "title": "Action",
+   "data": "active_action",
+   "when": "active_action",
+   "rows": [
+    {
+     "label": "{name}",
+     "icon": "ACTION"
+    },
+    {
+     "prop": "use_frame_range"
+    },
+    {
+     "prop": "frame_start",
+     "text": "Start",
+     "active": "use_frame_range"
+    },
+    {
+     "prop": "frame_end",
+     "text": "End",
+     "active": "use_frame_range"
+    },
+    {
+     "prop": "use_cyclic",
+     "active": "use_frame_range"
+    }
+   ]
+  },
+  {
+   "id": "DOPESHEET_PT_action_slot",
+   "title": "Slot",
+   "data": "active_action.slots.active",
+   "when": "active_action and active_action.slots.active",
+   "rows": [
+    {
+     "prop": "name_display",
+     "text": "Name"
+    },
+    {
+     "prop": "target_id_type",
+     "text": "Type",
+     "enabled": "False"
+    }
+   ]
+  },
+  {
+   "id": "DOPESHEET_PT_custom_props_action",
+   "title": "Custom Properties",
+   "closed": true,
+   "data": "active_action",
+   "when": "active_action",
+   "rows": [
+    {
+     "operator": "wm.properties_add",
+     "text": "New",
+     "icon": "ADD",
+     "props": {
+      "data_path": "active_action"
+     }
+    },
+    {
+     "auto": "custom"
+    }
+   ]
+  },
+  {
+   "id": "DOPESHEET_PT_grease_pencil_mode",
+   "title": "Layer",
+   "data": "object.data.layers.active",
+   "when": "main_space.mode == 'GPENCIL' and object and object.type == 'GREASEPENCIL' and object.data.layers.active",
+   "rows": [
+    {
+     "prop": "blend_mode",
+     "text": "Blend"
+    },
+    {
+     "prop": "opacity",
+     "text": "Opacity",
+     "slider": true
+    },
+    {
+     "prop": "use_lights",
+     "text": "Lights"
+    }
+   ],
+   "children": [
+    {
+     "id": "DOPESHEET_PT_grease_pencil_layer_masks",
+     "title": "Masks",
+     "closed": true,
+     "data": "object.data.layers.active",
+     "header_prop": "use_masks",
+     "rows": [
+      {
+       "list": "mask_layers",
+       "text": "Masks",
+       "active": "mask_layers.active_mask_index",
+       "rows": 4,
+       "enabled": "use_masks",
+       "toggles": [
+        {
+         "prop": "invert",
+         "icon_on": "SELECT_INTERSECT",
+         "icon_off": "SELECT_DIFFERENCE",
+         "name": "Invert"
+        },
+        {
+         "prop": "hide",
+         "icon_on": "HIDE_ON",
+         "icon_off": "HIDE_OFF",
+         "name": "Hide"
+        }
+       ],
+       "remove": "grease_pencil.layer_mask_remove",
+       "menu": "GREASE_PENCIL_MT_layer_mask_add",
+       "move": "grease_pencil.layer_mask_reorder",
+       "move_prop": "direction"
+      }
+     ]
+    },
+    {
+     "id": "DOPESHEET_PT_grease_pencil_layer_transform",
+     "title": "Transform",
+     "closed": true,
+     "data": "object.data.layers.active",
+     "rows": [
+      {
+       "prop": "translation",
+       "active": "not lock"
+      },
+      {
+       "prop": "rotation",
+       "active": "not lock"
+      },
+      {
+       "prop": "scale",
+       "active": "not lock"
+      }
+     ]
+    },
+    {
+     "id": "DOPESHEET_PT_grease_pencil_layer_adjustments",
+     "title": "Adjustments",
+     "closed": true,
+     "data": "object.data.layers.active",
+     "rows": [
+      {
+       "prop": "tint_color",
+       "active": "not lock"
+      },
+      {
+       "prop": "tint_factor",
+       "text": "Factor",
+       "slider": true,
+       "active": "not lock"
+      },
+      {
+       "prop": "radius_offset",
+       "text": "Stroke Thickness",
+       "active": "not lock"
+      }
+     ]
+    },
+    {
+     "id": "DOPESHEET_PT_grease_pencil_layer_relations",
+     "title": "Relations",
+     "closed": true,
+     "data": "object.data.layers.active",
+     "rows": [
+      {
+       "prop": "parent",
+       "text": "Parent",
+       "active": "not lock"
+      },
+      {
+       "prop": "parent_bone",
+       "text": "Bone",
+       "search": "parent.data.bones",
+       "when": "parent and parent.type == 'ARMATURE'",
+       "active": "not lock"
+      },
+      {
+       "separator": true
+      },
+      {
+       "prop": "pass_index",
+       "active": "not lock"
+      },
+      {
+       "prop": "viewlayer_render",
+       "text": "View Layer",
+       "search": "scene.view_layers",
+       "active": "not lock"
+      },
+      {
+       "prop": "use_viewlayer_masks",
+       "active": "not lock",
+       "enabled": "viewlayer_render"
+      }
+     ]
+    },
+    {
+     "id": "DOPESHEET_PT_grease_pencil_layer_display",
+     "title": "Display",
+     "closed": true,
+     "data": "object.data.layers.active",
+     "rows": [
+      {
+       "prop": "channel_color",
+       "text": "Channel Color"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "DOPESHEET_PT_ShapeKey",
+   "title": "Shape Key",
+   "data": "object",
+   "when": "main_space.mode == 'SHAPEKEY' and object and object.active_shape_key and object.data.shape_keys and object.data.shape_keys.use_relative and object.active_shape_key_index > 0",
+   "rows": [
+    {
+     "prop": "active_shape_key.value",
+     "active": "(mode != 'EDIT' or use_shape_key_edit_mode) and not show_only_shape_key"
+    },
+    {
+     "prop": "active_shape_key.slider_min",
+     "text": "Range Min",
+     "active": "(mode != 'EDIT' or use_shape_key_edit_mode) and not show_only_shape_key"
+    },
+    {
+     "prop": "active_shape_key.slider_max",
+     "text": "Max",
+     "active": "(mode != 'EDIT' or use_shape_key_edit_mode) and not show_only_shape_key"
+    },
+    {
+     "prop": "active_shape_key.vertex_group",
+     "text": "Vertex Group",
+     "search": "object.vertex_groups"
+    },
+    {
+     "prop": "active_shape_key.relative_key",
+     "text": "Relative To",
+     "search": "id_data.key_blocks"
+    }
+   ]
+  },
+  {
+   "id": "SHARIT_PT_dopesheet_sidebar_empty",
+   "title": "",
+   "hide_header": true,
+   "when": "not active_action and not (main_space.mode == 'GPENCIL' and object and object.type == 'GREASEPENCIL' and object.data.layers.active) and not (main_space.mode == 'SHAPEKEY' and object and object.active_shape_key and object.data.shape_keys and object.data.shape_keys.use_relative and object.active_shape_key_index > 0)",
+   "rows": [
+    {
+     "label": "Nothing to set here in this mode."
+    }
+   ]
+  }
+ ]
+}
+)JSON";
+
+const char *action_drawer_sidebar_set(const ScrArea *area)
+{
+  if (area == nullptr || area->spacetype != SPACE_ACTION) {
+    return nullptr;
+  }
+  /* (The Timeline has no sidebar panels.) */
+  const SpaceAction *saction = reinterpret_cast<const SpaceAction *>(area->spacedata.first());
+  if (saction == nullptr || saction->mode == SACTCONT_TIMELINE) {
+    return nullptr;
+  }
+  static bool registered = false;
+  if (!registered) {
+    registered = true;
+    panel_set_register(k_dopesheet_sidebar_set, k_dopesheet_sidebar);
+  }
+  return k_dopesheet_sidebar_set;
 }
 
 /** \} */

@@ -1,0 +1,443 @@
+{
+ "brush_items": [
+  [
+   "paint.image_paint",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "paint.image_paint",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "paint.image_paint",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   1,
+   0
+  ],
+  [
+   "paint.image_paint",
+   "LEFTMOUSE",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "paint.brush_colors_flip",
+   "X",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "paint.grab_clone",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "paint.sample_color",
+   "X",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "paint.sample_color",
+   "X",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "paint.sample_color",
+   "X",
+   "PRESS",
+   1,
+   1,
+   0
+  ],
+  [
+   "brush.scale_size",
+   "LEFT_BRACKET",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "brush.scale_size",
+   "RIGHT_BRACKET",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   0,
+   1,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   0,
+   0,
+   1
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   0,
+   1,
+   1
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   1,
+   0
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   0,
+   1
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   1,
+   0,
+   1
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   0,
+   1
+  ],
+  [
+   "brush.stencil_control",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   1,
+   1
+  ],
+  [
+   "wm.context_toggle",
+   "ONE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.context_toggle",
+   "S",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.context_menu_enum",
+   "E",
+   "PRESS",
+   0,
+   0,
+   1
+  ],
+  [
+   "wm.call_panel",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.call_panel",
+   "APP",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.call_asset_shelf_popover",
+   "SPACE",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.call_asset_shelf_popover",
+   "SPACE",
+   "PRESS",
+   1,
+   0,
+   0
+  ]
+ ],
+ "mode": "PAINT_TEXTURE",
+ "tools": [
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin.brush",
+   "items": [],
+   "keymap": null,
+   "label": "Brush"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.soften",
+   "items": [],
+   "keymap": null,
+   "label": "Blur"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.smear",
+   "items": [],
+   "keymap": null,
+   "label": "Smear"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.clone",
+   "items": [],
+   "keymap": null,
+   "label": "Clone"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.fill",
+   "items": [],
+   "keymap": null,
+   "label": "Fill"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.mask",
+   "items": [],
+   "keymap": null,
+   "label": "Mask"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate",
+   "label": "Annotate"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_line",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Line",
+   "label": "Annotate Line"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_polygon",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Polygon",
+   "label": "Annotate Polygon"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_eraser",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Eraser",
+   "label": "Annotate Eraser"
+  }
+ ]
+}

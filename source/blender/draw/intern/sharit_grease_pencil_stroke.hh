@@ -116,6 +116,14 @@ struct GreasePencilStrokeSplit {
   {
     return (drawing_i == drawing_index && !live) ? curve_index : -1;
   }
+  /** The live stroke's indices in its own batch, after its (absent) fill's: two triangles for
+   * each point (and one more point for a cyclic curve). Not \a verts_num's: that also counts
+   * the builder's vertex before and after the points, which have no triangles (12-12: drawing
+   * those read 12 indices past the index buffer's end, at times a stray shape on the screen). */
+  int live_index_count() const
+  {
+    return (verts_num > 2 ? verts_num - 2 : 0) * 2 * 3;
+  }
   /** Whether the visible drawing \a drawing_i is followed by the live stroke. */
   bool live_after_drawing(const int drawing_i) const
   {
@@ -149,6 +157,35 @@ const GreasePencilStrokeSplit *DRW_cache_grease_pencil_stroke_split_get(const Sc
                                                                         Object *ob);
 /** Frees the kept buffers of the original data \a grease_pencil_orig (no-op without any). */
 void grease_pencil_stroke_cache_free(GreasePencil &grease_pencil_orig);
+/**
+ * -=S=- (12-10, `gp_reuse_build`): a whole build of \a drawings just made into \a buffers for the
+ * evaluated batch cache: while no stroke is drawn in Draw Mode it is recorded on the original
+ * data, as the next stroke's kept buffers (they hold everything but a stroke not yet started).
+ * \a r_link (a field of the batch cache) is set to the record while the batch cache owns the
+ * buffers; the batch cache hands them over with #grease_pencil_stroke_cache_whole_release when
+ * it lets go of them, instead of freeing them.
+ */
+void grease_pencil_stroke_cache_whole_built(Object &ob,
+                                            const GreasePencil &grease_pencil_eval,
+                                            Span<ed::greasepencil::DrawingInfo> drawings,
+                                            const GreasePencilGeomBuffers &buffers,
+                                            void **r_link);
+/** True: the record behind \a link took the buffers over (the caller must not free them). */
+bool grease_pencil_stroke_cache_whole_release(void *link);
+/** The draw tool's stroke starts on \a drawing (the original data's), before it changes it. */
+void DRW_grease_pencil_stroke_cache_begin(GreasePencil &grease_pencil_orig,
+                                          const bke::greasepencil::Drawing &drawing);
+/**
+ * -=S=- (`gp_live_stroke`): at the draw tool's start, whether a stroke growing live on
+ * \a drawing_orig can be drawn split from its first sample: the object as evaluated
+ * (\a ob_eval) holds that drawing as it is, and shows it once, not as an onion skin.
+ */
+bool DRW_grease_pencil_stroke_live_possible(const Scene &scene,
+                                            const Object &ob_eval,
+                                            const GreasePencil &grease_pencil_orig,
+                                            const bke::greasepencil::Drawing &drawing_orig);
+/** For the tests: how many strokes started from a whole build (`gp_reuse_build`). */
+void DRW_cache_grease_pencil_stroke_reuse_count(int *r_reused);
 /** Counts one build of the whole object's buffers (for the tests). */
 void grease_pencil_stroke_cache_count_whole_build();
 /** For the tests: turn the split off or on (when \a enable is given), and how many times the

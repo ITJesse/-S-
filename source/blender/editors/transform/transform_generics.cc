@@ -170,6 +170,17 @@ void initTransInfo(bContext *C, TransInfo *t, wmOperator *op, const wmEvent *eve
     t->flag |= T_EVENT_DRAG_START;
   }
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (sculpt, 12-14; GitHub issue 9's lag) A transform begun by a drag (a gizmo's handle, a
+   * tool's drag) starts from where the finger or the Pencil came down, not from where the drag
+   * was recognized: iPadOS knows a drag about 10 points after the touch, and Blender's own
+   * threshold comes on top, so the handle trailed the tip by 14 to 20 points (a mouse loses 3
+   * pixels). The handle stays under the tip. */
+  if (event && event->val == KM_PRESS_DRAG) {
+    t->flag |= T_EVENT_DRAG_START;
+  }
+#endif
+
   /* Many kinds of transform only use a single handle. */
   if (t->data_container == nullptr) {
     t->data_container = MEM_new_zeroed<TransDataContainer>(__func__);

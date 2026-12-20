@@ -1012,6 +1012,19 @@ class GreasePencilRuntime {
    */
   const greasepencil::Drawing *drawing_stroke_drawing = nullptr;
   bool drawing_stroke_on_back = false;
+  /**
+   * -=S=- (12-10, `gp_live_stroke`): while set, the stroke grows in this geometry of its own
+   * (curve #greasepencil::sharit_live::STROKE_CURVE, `BKE_sharit_gp_live_stroke.hh`), not in
+   * #drawing_stroke_drawing, the drawing of layer #sharit_live_layer_index it goes into at the
+   * lift. The draw cache draws it after that drawing's last curve, rebuilding its buffers when
+   * #sharit_live_version changes; #GreasePencil::bounds_min_max counts it. The draw cache sets
+   * #sharit_live_refused when it can't draw it so: the draw tool then puts the stroke into the
+   * drawing and goes on as Blender does.
+   */
+  const CurvesGeometry *sharit_live_stroke = nullptr;
+  int sharit_live_layer_index = -1;
+  uint64_t sharit_live_version = 0;
+  bool sharit_live_refused = false;
   /** Allocated and freed by the drawing code, on the original data only. */
   draw::GreasePencilStrokeCache *stroke_batch_cache = nullptr;
   /**

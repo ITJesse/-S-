@@ -59,7 +59,7 @@ def test_nothing_under_the_prompt_takes_a_touch_until_it_is_answered(b):
                      what="the recovery prompt")
         # (Without opening the tool column: since the column starts folded at every launch
         # (5b1079d4c6b), opening it is a tap on its Tools button, which the prompt rightly covers.)
-        b.reset(tools=False)
+        b.reset(tools=False, keep_prompts=True)
         assert _prompt_state(b) == "dialog showing", "the prompt went without an answer"
         # Under the prompt: neither the 3D view nor a native button acts.
         b.py("bpy.ops.object.select_all(action='DESELECT')")

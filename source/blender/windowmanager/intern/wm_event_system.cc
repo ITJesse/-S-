@@ -6396,6 +6396,15 @@ void wm_event_add_ghostevent(wmWindowManager *wm,
       wm_tablet_data_from_ghost(&bd->tablet, &event.tablet);
 #if (WITH_APPLE_CROSSPLATFORM)
       WM_ios_touch_note_button(event.tablet.ios_touch, event.val == KM_PRESS);
+      /* -=S=- (12-16): a button the Pencil's squeeze holds, chosen by Shift (middle) or Ctrl
+       * (right): the keymap sees the button alone, as Emulate 3 Button Mouse takes Alt off
+       * (`wm_eventemulation`): Shift and the middle button would pan, not orbit. Other
+       * modifiers stay (Alt and the middle button centre the view). The click-drag made from
+       * this press reads its modifiers from the press too (`prev_press_modifier`, below). */
+      const bool ios_squeeze_button = (event.tablet.ios_touch & WM_IOS_TOUCH_SQUEEZE) != 0;
+      if (ios_squeeze_button) {
+        event.modifier &= ~(KM_SHIFT | KM_CTRL);
+      }
 #endif
 
       wm_eventemulation(&event, false);
@@ -6404,6 +6413,11 @@ void wm_event_add_ghostevent(wmWindowManager *wm,
                                           event_state,
                                           event_state_prev_press_time_ms_p,
                                           GHOST_TEventType(type));
+#if (WITH_APPLE_CROSSPLATFORM)
+      if (ios_squeeze_button && event.val == KM_PRESS) {
+        event_state->prev_press_modifier &= ~(KM_SHIFT | KM_CTRL);
+      }
+#endif
 
       /* Add to other window if event is there (not to both!). */
       wmWindow *win_other = wm_event_cursor_other_windows(wm, win, &event);

@@ -50,6 +50,10 @@ def test_the_layer_rename_field_is_44_points_high(b):
     try:
         _template(b)
         row = b.one(text="Fills", cls=CHANNEL)
+        # (12-15) The name keeps a least width beside the row's sliders: it was 13 pt, one letter.
+        for layer in ("Fills", "Lines"):
+            name = b.one(text=layer, cls="SKLabel")
+            assert name.frame[2] >= 59.5, "the name %r shows %.1f pt wide" % (layer, name.frame[2])
         b.double_tap(_on_name(b, "Fills"))
         field = b.wait_for(ident="anim channels rename")
         assert field.text == "Fills", field.text

@@ -27,6 +27,8 @@ struct ScrArea;
 struct bScreen;
 struct wmWindow;
 struct bContext;
+struct Scene; /* -=S=- (usd, 12-16) */
+struct ReportList; /* -=S=- (usd, 12-16) */
 struct wmOperator;
 struct wmDrag;
 }  // namespace blender
@@ -120,6 +122,34 @@ void frame_set_dock_bounds(float top_pt, float right_pt);
 /** The drawer: one more of the workspace's editors (the Timeline first, or the user's pick)
  * floating along the bottom of the main editor; closed by default. Detents: 0 small, 1 medium,
  * 2 large. */
+/** -=S=- (editors, 12-15: "Fix them first") In Touch nothing opens one of Blender's temporary
+ * windows for these: Touch's own Preferences sheet at Blender's active section (the sheet the
+ * gear opens), and the Reports list (what Blender's Info log window is for). False when Touch
+ * can't show it (not the Touch style, or a Preferences section Touch has no rows for): Blender's
+ * own window then. */
+bool touch_preferences_show();
+bool touch_reports_show();
+/** -=S=- (editors, 12-15) In Touch: the drawer shows the editor of `ui_type` (Blender's
+ * `area.ui_type`: "DRIVERS"), opened; its area, or null when Touch can't (Blender's window then). */
+ScrArea *touch_drawer_editor_show(bContext *C, const char *ui_type);
+/** -=S=- (editors, 12-15, the user's decision of that day) Left out of Touch for 1.05: Close Area,
+ * Horizontal and Vertical Split, Duplicate Area into New Window, New Window, New Main Window and
+ * Manage Unused Data. Touch lays out its own areas (a main editor and the drawer), so a closed
+ * or split area left a person no way back by touch, and the windows are Blender-drawn. True in
+ * Touch: the operator's poll then fails with "Not available in Touch" (a shortcut, a script and
+ * an add-on end there); Blender's menu scripts leave the rows out. False in Desktop style, and
+ * for Touch's own split, which makes the drawer (#touch_left_out_own). The poll sets the message
+ * itself (#touch_left_out_message), from Blender's side of the door. */
+bool touch_left_out_now();
+inline constexpr const char *touch_left_out_message = "Not available in Touch";
+/** The same for a menu built in C: whether the rows of the operator `idname` (one of the six
+ * behind those rows) are left out now. No poll message. */
+bool touch_left_out_operator(const char *idname);
+/** Touch's own use of one of those operators, around the call (nests). */
+void touch_left_out_own(bool begin);
+/** The test bench's set-up (an area split by script to have a second editor): on until turned
+ * off (`sharit_dev_bench.mm`). */
+void touch_left_out_bench(bool allow);
 bool frame_drawer_open();
 void frame_drawer_set(bool open);
 int frame_drawer_detent();
@@ -186,6 +216,12 @@ ScrArea *frame_drawer_area(const bScreen *screen, rcti *r_rect);
  * the drawer's bar (a popover of their described panels): in the drawer their own regions are
  * hidden. The Movie Clip editor. */
 bool frame_drawer_sidebar_native(int spacetype);
+/** -=S=- (interface, 12-16, with the master's word: the user's rule of 12-14) The editors whose
+ * sidebar the drawer's bar shows natively as the layout reader reads it (every category, the
+ * panels read whole; `area_sidebar_set_if_any`): in the drawer, in Touch, Blender's own sidebar
+ * region is hidden. The NLA, the Graph Editor and Drivers (the node editors, the Video Sequencer
+ * and the Text Editor follow). Their tool regions are not under this rule. */
+bool frame_drawer_sidebar_read(int spacetype);
 /** Picks the drawer's editor, or the editor that fills the window (null: back to the largest
  * 3D view). Kept until the workspace changes; nothing is saved. */
 void frame_drawer_area_set(const ScrArea *area);
@@ -264,8 +300,9 @@ void frame_register();
 /** Touch: Blender's file selector for `op` (#WM_event_add_fileselect) as the system's document
  * picker instead of the File Browser; true when it is shown natively. Its answer comes back for
  * the operator as Blender's own #EVT_FILESELECT_EXEC (the operator's `filepath`, `directory` and
- * `files` set first) or #EVT_FILESELECT_CANCEL. False (Blender's File Browser) outside Touch, for
- * a selector the picker can't stand in for, and with the development switch `touch_files_off_`. */
+ * `files` set first) or #EVT_FILESELECT_CANCEL. In every interface style (-=S=- usd, 12-14). False
+ * (Blender's File Browser) in the background, for a selector the picker can't stand in for, and
+ * with the development switch `touch_files_off_`. */
 bool fileselect_native(bContext *C, wmOperator *op);
 /** True, once, for an operator whose selector was shown natively: it opened no File Browser for
  * Blender to leave when the operator runs or is cancelled. */
@@ -280,6 +317,34 @@ void files_operatortypes();
  * reports what it finds. Not twice in a row: a file chosen from that picker that can't be read
  * either gets Blender's report. */
 bool file_unreadable_ask(bContext *C, const char *filepath);
+/** -=S=- (usd, 12-15, issue 6) `RENDER_OT_save_to_photos`, the Render menu's Save to Photos
+ * (`sharit_photos_save.mm`): registered with Blender's render operators. */
+void render_operatortypes();
+/** A render was started from a button (`screen_render_invoke`), as an animation or not: what
+ * Save to Photos saves. */
+void render_started_note(bool animation);
+/** -=S=- (usd, 12-16) The wait while a render on the GPU runs (EEVEE, Workbench: such a render
+ * holds Blender's draw lock for the whole of a frame, so the window can't be drawn meanwhile).
+ * Called where the render job is about to be started (`screen_render_invoke`), before its thread
+ * exists: the card is with the system's render server by then. "Rendering", or for an animation
+ * "Rendering frame 3 of 10"; it comes down when the render job has ended, however it ended.
+ * Nothing for an engine that renders on the CPU (Cycles: it has its progress and its stop). */
+void render_wait_begin(
+    bContext *C, const Scene *scene, bool animation, int frame_start, int frame_end);
+/** Where the render job ends (`render_endjob`), with the render's own reports (the operator's;
+ * they reach the window's only after it): whether it ended with an error, so that VoiceOver is
+ * not told "Render finished" after a render that failed. */
+void render_wait_ended(const ReportList *reports);
+/** -=S=- (usd, 12-15, issue 39) The wait for an importer run at once, with no file selector (a
+ * document handed over by another app, `wm_sharit_open_document.cc`): `line` is what it says
+ * ("Importing “name”"), `done` what VoiceOver hears after. It goes on the next main-loop turn. */
+void work_wait_begin_now(bContext *C, const char *line, const char *done);
+/** -=S=- (usd, 12-16) A path as a label shows it (the Sequencer's strip text): a file inside the
+ * app's own Documents folder is shown from the folder inside it on ("Photos/IMG_0042.mov"), not
+ * with the container's long path before it, which says nothing and pushes the name out of the
+ * strip. Any other path (a relative one, a provider's, a drive's) is left as it is. The path a
+ * strip stores is not touched. */
+void path_label_shorten(char *path, size_t path_maxncpy);
 /** After a file's data was read (#WM_ios_native_ui_file_loaded): the Brushes popover's shelf
  * opens on All with no search, as the file's own shelves do. */
 void asset_shelf_file_loaded();

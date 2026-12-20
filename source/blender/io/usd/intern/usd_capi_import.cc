@@ -311,8 +311,10 @@ static void import_endjob(void *customdata)
 
     if (data->scene) {
       /* Set scene animation range. */
-      if (data->params.set_frame_range) {
-        const pxr::UsdStageRefPtr stage = data->archive->stage();
+      /* -=S=- (U6): only a file with a time range of its own sets the scene's; a still model
+       * (Pixar's Kitchen Set, a scan) no longer turns the scene's range into 0-0. */
+      const pxr::UsdStageRefPtr stage = data->archive->stage();
+      if (data->params.set_frame_range && stage->HasAuthoredTimeCodeRange()) {
         data->scene->r.sfra = stage->GetStartTimeCode();
         data->scene->r.efra = stage->GetEndTimeCode();
       }

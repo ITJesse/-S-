@@ -39,6 +39,14 @@ extern "C" int AUD_coreaudio_ios_session_activations();
 /** Whether the session is active now (bench tests). */
 extern "C" bool AUD_coreaudio_ios_session_is_active();
 
+/**
+ * What the iPad's audio output is now (AVAudioSession): the current route's output ports' names
+ * ("Speaker", "AirPods Pro"; several joined with ", "), the hardware's sample rate, its I/O buffer
+ * in seconds and its number of output channels (Preferences > System > Sound shows them).
+ * \return Whether there is an output route.
+ */
+extern "C" bool AUD_coreaudio_ios_session_output(char* name, int name_size, double* rate, double* io_seconds, int* channels);
+
 #ifndef WITH_SHARIT_IPAD
 /**
  * Bench tests: posts what the system would, so the app's own observers act on it: 1 an

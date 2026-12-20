@@ -107,7 +107,7 @@ M = {
 "Grab Silhouette": "Grabs the silhouette without changing the front.",
 "Gradient": "Paints a gradient.",
 "Grid Fill": "Fills a hole with a grid of quads.",
-"Help": "Help: the -=S=- Guide, the Blender Manual, the -=S=- website, Report a Bug.",
+"Help": "Help: the -=S=- Guide, the Blender Manual, the -=S=- website, the -=S=- Discord, Report a Bug.",
 "Import": "Imports a file (the picker reads the type from the file).",
 "Inflate Cloth": "Cloth brush: inflates cloth.",
 "Inflate/Deflate": "Inflates the surface outward (or deflates it, inverted).",

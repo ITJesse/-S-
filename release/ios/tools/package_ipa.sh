@@ -22,6 +22,12 @@ APP="$STAGE/Payload/$(basename "$APP_IN")"
 # The builder's profile names their team and devices: it never ships.
 rm -f "$APP/embedded.mobileprovision"
 
+# Python's build-time folder (config-3.13-*: Makefile, libpython .a, python.o) is only for compiling
+# extensions, which the iPad never does. Its python.o is a Mach-O OBJECT file, and AltStore and
+# SideStore's signer (ldid) stops on it: "ldid.cpp(869): _assert(): ... MH_EXECUTE || MH_DYLIB ||
+# MH_DYLINKER || MH_BUNDLE" (GitHub issues 23, 31, 35, 36, 38; Sideloadly skips such files).
+find "$APP" -type d -name 'config-3.*' -path '*/python*/lib/python3.*/*' -prune -exec rm -rf {} +
+
 # Signatures name the signer's certificate (and so their Apple ID): remove every one.
 echo "==> Removing signatures"
 find "$APP" -type d -name _CodeSignature -prune -exec rm -rf {} +
@@ -40,6 +46,16 @@ while IFS= read -r -d '' f; do
   if codesign -d "$f" > /dev/null 2>&1; then echo "still signed: ${f#$STAGE/}" >&2; left=1; fi
 done < <(find "$APP" -type f -print0)
 (( left == 0 )) || exit 3
+
+# Every Mach-O must be a kind a sideloading signer signs: ldid (AltStore, SideStore) accepts only
+# executables, dylibs, the dynamic linker and bundles, and refuses the whole .ipa otherwise.
+bad=0
+while IFS= read -r -d '' f; do
+  file -b "$f" | grep -q 'Mach-O' || continue
+  t=$(otool -hv "$f" 2>/dev/null | awk '/MH_MAGIC/ { print $5; exit }')
+  case "$t" in EXECUTE|DYLIB|DYLINKER|BUNDLE) ;; *) echo "a Mach-O the sideloaders cannot sign ($t): ${f#$STAGE/}" >&2; bad=1 ;; esac
+done < <(find "$APP" -type f -print0)
+(( bad == 0 )) || exit 3
 
 echo "==> Zipping"
 mkdir -p "$(dirname "$OUT")"

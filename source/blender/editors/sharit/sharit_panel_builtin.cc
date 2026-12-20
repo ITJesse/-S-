@@ -2929,6 +2929,191 @@ static const char *const k_popover_overlay_sculpt_curves = R"JSON(
 }
 )JSON";
 
+/** -=S=- (sculpt, 12-15; the ledger's Blender-drawn popovers) Grease Pencil's Layers popover of
+ * the 3D view's header (`TOPBAR_PT_grease_pencil_layers`, which draws
+ * `DATA_PT_grease_pencil_layers.draw_settings`): the layer tree with its controls, then the
+ * active layer's three settings. The rows are a COPY of the Properties editor's
+ * `DATA_PT_grease_pencil_layers` (`sharit_props_more_builtin.cc`) without its child panels
+ * (Masks, Transform, Relations: Blender's popover has none); a change to one is to be made in
+ * the other. The list row itself (the tree, its toggles, add, remove, menu, move) is the
+ * shared control, not copied. */
+static const char *const k_popover_gpencil_layers = R"JSON(
+{
+  "root": "object",
+  "sections": [
+    {
+      "id": "TOPBAR_PT_grease_pencil_layers", "title": "Layers", "closed": false, "hide_header": true, "data": "object.data", "when": "object and object.type == 'GREASEPENCIL'",
+      "rows": [
+        {"list": "root_nodes", "text": "Layers", "children": "children", "expanded": "is_expanded",
+         "active_ptr": ["layers.active", "layer_groups.active"], "icon": "OUTLINER_DATA_GP_LAYER", "icon_group": "FILE_FOLDER", "rows": 6,
+         "toggles": [{"prop": "hide", "icon_on": "HIDE_ON", "icon_off": "HIDE_OFF", "name": "Hide"},
+                     {"prop": "lock", "icon_on": "LOCKED", "icon_off": "UNLOCKED", "name": "Lock"}],
+         "add": "grease_pencil.layer_add", "remove": "grease_pencil.layer_remove",
+         "menu": "GREASE_PENCIL_MT_grease_pencil_add_layer_extra", "move": "grease_pencil.layer_move", "move_prop": "direction"},
+        {"operator": "grease_pencil.layer_group_add", "text": "Add Group", "icon": "NEWFOLDER"},
+        {"operator": "grease_pencil.layer_group_remove", "text": "Remove Group", "icon": "REMOVE", "props": {"keep_children": true}, "when": "layer_groups.active"},
+        {"prop": "layers.active.blend_mode", "text": "Blend Mode", "when": "layers.active"},
+        {"prop": "layers.active.opacity", "text": "Opacity", "slider": true, "when": "layers.active"},
+        {"prop": "layers.active.use_lights", "text": "Lights", "when": "layers.active"}
+      ]
+    }
+  ]
+}
+)JSON";
+
+/* -=S=- (sculpt, 12-15) Three small header popovers of the paint modes.
+ * Vertex Groups (`VIEW3D_PT_slots_vertex_groups`, Weight Paint's header): the list with Add,
+ * Remove, the menu and Move, as Blender's script draws it. The list row is a COPY of the one in
+ * the Properties editor's `DATA_PT_vertex_groups` above, without that panel's Assign rows. */
+static const char *const k_popover_vertex_groups = R"JSON(
+{
+  "root": "object",
+  "sections": [
+    {
+      "id": "VIEW3D_PT_slots_vertex_groups", "title": "Vertex Groups", "closed": false, "hide_header": true, "when": "object",
+      "rows": [
+        { "list": "vertex_groups", "text": "Vertex Groups", "active": "vertex_groups.active_index", "icon": "GROUP_VERTEX",
+          "toggles": [ { "prop": "lock_weight", "icon_on": "LOCKED", "icon_off": "UNLOCKED",
+                         "name": "Lock" } ],
+          "add": "object.vertex_group_add",
+          "remove": "object.vertex_group_remove", "remove_props": { "all": false, "all_unlocked": false },
+          "menu": "MESH_MT_vertex_group_context_menu",
+          "move": "object.vertex_group_move", "move_prop": "direction" }
+      ]
+    }
+  ]
+}
+)JSON";
+
+/* Primitives (`TOPBAR_PT_gpencil_primitive`, the "Thickness Profile" of Grease Pencil's Line,
+ * Arc, Curve, Box and Circle tools): the one curve. The same row is in the tool tab
+ * (`sharit_tooltab_builtin.cc`); this is a copy without its tool test. */
+static const char *const k_popover_gpencil_primitive = R"JSON(
+{
+  "root": "object",
+  "sections": [
+    {
+      "id": "TOPBAR_PT_gpencil_primitive", "title": "Primitives", "closed": false, "hide_header": true, "data": "scene.tool_settings.gpencil_sculpt",
+      "rows": [
+        {"curve": "thickness_primitive_curve"}
+      ]
+    }
+  ]
+}
+)JSON";
+
+/* Cavity Mask alone (`VIEW3D_PT_tools_imagepaint_options_cavity` opened as a popover of its
+ * own): the same section as in `k_popover_texture_masking`, a copy. */
+static const char *const k_popover_imagepaint_cavity = R"JSON(
+{
+  "root": "object",
+  "sections": [
+    {
+      "id": "VIEW3D_PT_tools_imagepaint_options_cavity", "title": "Cavity Mask", "closed": false, "data": "scene.tool_settings.image_paint", "header_prop": "use_cavity",
+      "rows": [
+        {"curve": "cavity_curve", "active": "use_cavity"}
+      ]
+    }
+  ]
+}
+)JSON";
+
+/** -=S=- (sculpt, 12-15) Grease Pencil's Materials popover of the 3D view's header
+ * (`TOPBAR_PT_grease_pencil_materials`, `GreasePencilMaterialsPanel` in its top-bar form): the
+ * material slots with the context menu, the move buttons and the two Isolate operators; no add,
+ * remove or material picker (Blender shows those in the Properties editor only), and the list is
+ * disabled while the brush's material is pinned. A cut-down COPY of the Properties editor's
+ * `MATERIAL_PT_gpencil_slots` (`sharit_props_more_builtin.cc`). */
+static const char *const k_popover_gpencil_materials = R"JSON(
+{
+  "root": "object",
+  "sections": [
+    {
+      "id": "TOPBAR_PT_grease_pencil_materials", "title": "Materials", "closed": false, "hide_header": true, "when": "object and object.type == 'GREASEPENCIL'",
+      "rows": [
+        {"list": "material_slots", "text": "Material Slots", "active": "active_material_index", "icon": "MATERIAL", "rows": 7,
+         "enabled": "not (scene.tool_settings.gpencil_paint.brush and scene.tool_settings.gpencil_paint.brush.gpencil_settings.use_material_pin)",
+         "toggles": [{"prop": "material.grease_pencil.ghost", "icon_on": "ONIONSKIN_OFF", "icon_off": "ONIONSKIN_ON", "name": "Hide in Onion Skinning"},
+                     {"prop": "material.grease_pencil.hide", "icon_on": "HIDE_ON", "icon_off": "HIDE_OFF", "name": "Hide"},
+                     {"prop": "material.grease_pencil.lock", "icon_on": "LOCKED", "icon_off": "UNLOCKED", "name": "Lock"}],
+         "menu": "GREASE_PENCIL_MT_material_context_menu", "move": "object.material_slot_move", "move_prop": "direction"},
+        {"operator": "grease_pencil.material_isolate", "text": "Isolate Visibility", "icon": "RESTRICT_VIEW_ON", "props": {"affect_visibility": true}, "when": "material_slots[1]"},
+        {"operator": "grease_pencil.material_isolate", "text": "Isolate Lock", "icon": "LOCKED", "props": {"affect_visibility": false}, "when": "material_slots[1]"}
+      ]
+    }
+  ]
+}
+)JSON";
+
+/** Color Attributes (`VIEW3D_PT_slots_color_attributes`, the header of Vertex Paint and of Sculpt
+ * Mode with a paint brush): the mesh's colour attributes with Add, Remove and the context menu.
+ * The list row is a COPY of the Properties editor's `DATA_PT_vertex_colors` (above), with the
+ * paths from the object; that description is not edited. */
+static const char *const k_popover_color_attributes = R"JSON(
+{
+  "root": "object",
+  "sections": [
+    {
+      "id": "VIEW3D_PT_slots_color_attributes", "title": "Color Attributes", "closed": false, "hide_header": true, "when": "object and object.type == 'MESH'",
+      "rows": [
+        { "list": "data.color_attributes", "text": "Color Attributes", "active": "data.color_attributes.active_color_index",
+          "icon": "GROUP_VCOL", "rows": 3, "detail": ["domain", "data_type"],
+          "item_when": "domain in {'POINT', 'CORNER'} and data_type in {'FLOAT_COLOR', 'BYTE_COLOR'} and not is_internal",
+          "index_toggle": { "prop": "data.color_attributes.render_color_index",
+                            "icon_on": "RESTRICT_RENDER_OFF", "icon_off": "RESTRICT_RENDER_ON",
+                            "name": "Render" },
+          "index_toggle_op": "geometry.color_attribute_render_set",
+          "add": "geometry.color_attribute_add", "remove": "geometry.color_attribute_remove",
+          "menu": "MESH_MT_color_attribute_context_menu" }
+      ]
+    }
+  ]
+}
+)JSON";
+
+/** Grease Pencil's Color Attribute popover (`TOPBAR_PT_grease_pencil_vertex_color`), opened from
+ * the brush colour in the header of Draw Mode and of Vertex Paint Mode: the wheel, the two
+ * colours, Flip, the palette and its swatches, then the stroke Mode (Vertex Paint) and the Mix
+ * Factor for the Draw and Fill brushes. One section per mode, as the script picks `paint` by the
+ * object's mode. The rows are COPIES of the Tool tab's Color sections
+ * (`VIEW3D_PT_tools_grease_pencil_v3_brush_mixcolor`, `VIEW3D_PT_tools_grease_pencil_brush_vertex_color`
+ * and their Palette children, `sharit_tooltab_builtin.cc`), without the Draw section's
+ * Material / Color Attribute switch and its graying: Blender's popover has neither. */
+static const char *const k_popover_gpencil_vertex_color = R"JSON(
+{
+  "root": "object",
+  "sections": [
+    {
+      "id": "TOPBAR_PT_grease_pencil_vertex_color", "title": "Color Attribute", "closed": false, "hide_header": true, "data": "scene.tool_settings.gpencil_paint.brush", "when": "object and object.type == 'GREASEPENCIL' and object.mode == 'PAINT_GREASE_PENCIL' and scene.tool_settings.gpencil_paint.brush",
+      "rows": [
+        {"prop": "color", "text": "-", "wheel": true, "when": "not use_unified_color", "trailing": [{"prop": "use_unified_color", "icon_on": "BRUSHES_ALL", "icon_off": "BRUSHES_ALL"}]},
+        {"prop": "scene.tool_settings.gpencil_paint.unified_paint_settings.color", "text": "-", "wheel": true, "when": "use_unified_color", "trailing": [{"prop": "use_unified_color", "icon_on": "BRUSHES_ALL", "icon_off": "BRUSHES_ALL"}]},
+        {"prop": "secondary_color", "text": "-", "when": "not use_unified_color"},
+        {"prop": "scene.tool_settings.gpencil_paint.unified_paint_settings.secondary_color", "text": "-", "when": "use_unified_color"},
+        {"operator": "paint.brush_colors_flip", "text": "-", "icon": "FILE_REFRESH"},
+        {"id_picker": "scene.tool_settings.gpencil_paint.palette", "text": "-", "new": "palette.new"},
+        {"palette": "scene.tool_settings.gpencil_paint.palette", "when": "scene.tool_settings.gpencil_paint.palette"},
+        {"prop": "gpencil_settings.vertex_color_factor", "text": "Mix Factor", "slider": true, "when": "gpencil_brush_type in {'DRAW', 'FILL'}"}
+      ]
+    },
+    {
+      "id": "TOPBAR_PT_grease_pencil_vertex_color", "title": "Color Attribute", "closed": false, "hide_header": true, "data": "scene.tool_settings.gpencil_vertex_paint.brush", "when": "object and object.type == 'GREASEPENCIL' and object.mode == 'VERTEX_GREASE_PENCIL' and scene.tool_settings.gpencil_vertex_paint.brush",
+      "rows": [
+        {"prop": "color", "text": "-", "wheel": true, "when": "not use_unified_color", "trailing": [{"prop": "use_unified_color", "icon_on": "BRUSHES_ALL", "icon_off": "BRUSHES_ALL"}]},
+        {"prop": "scene.tool_settings.gpencil_vertex_paint.unified_paint_settings.color", "text": "-", "wheel": true, "when": "use_unified_color", "trailing": [{"prop": "use_unified_color", "icon_on": "BRUSHES_ALL", "icon_off": "BRUSHES_ALL"}]},
+        {"prop": "secondary_color", "text": "-", "when": "not use_unified_color"},
+        {"prop": "scene.tool_settings.gpencil_vertex_paint.unified_paint_settings.secondary_color", "text": "-", "when": "use_unified_color"},
+        {"operator": "paint.brush_colors_flip", "text": "-", "icon": "FILE_REFRESH"},
+        {"id_picker": "scene.tool_settings.gpencil_vertex_paint.palette", "text": "-", "new": "palette.new"},
+        {"palette": "scene.tool_settings.gpencil_vertex_paint.palette", "when": "scene.tool_settings.gpencil_vertex_paint.palette"},
+        {"prop": "gpencil_settings.vertex_mode", "text": "Mode", "when": "gpencil_brush_type in {'DRAW', 'FILL'}"},
+        {"prop": "gpencil_settings.vertex_color_factor", "text": "Mix Factor", "slider": true, "when": "gpencil_brush_type in {'DRAW', 'FILL'}"}
+      ]
+    }
+  ]
+}
+)JSON";
+
 /** Grease Pencil Options (`VIEW3D_PT_overlay_grease_pencil_options`) and its Canvas child: the
  * heading names the mode as Blender's does (one label per mode), then the mode's own rows. */
 static const char *const k_popover_overlay_grease_pencil = R"JSON(
@@ -3652,7 +3837,8 @@ static const char *const k_prefs_system = R"JSON(
         {"prop": "audio_channels", "text": "Channels", "active": "audio_device not in {'SOUND_NONE', 'NONE', 'None', ''}"},
         {"prop": "audio_mixing_buffer", "text": "Mixing Buffer", "active": "audio_device not in {'SOUND_NONE', 'NONE', 'None', ''}"},
         {"prop": "audio_sample_rate", "text": "Sample Rate", "active": "audio_device not in {'SOUND_NONE', 'NONE', 'None', ''}"},
-        {"prop": "audio_sample_format", "text": "Sample Format", "active": "audio_device not in {'SOUND_NONE', 'NONE', 'None', ''}"}
+        {"prop": "audio_sample_format", "text": "Sample Format", "active": "audio_device not in {'SOUND_NONE', 'NONE', 'None', ''}"},
+        {"auto": "audio_output"}
       ]
     }
   ]
@@ -9036,6 +9222,27 @@ StringRef panel_set_builtin(StringRef name)
   }
   if (name == "popover_overlay_vertex_paint") {
     return k_popover_overlay_vertex_paint;
+  }
+  if (name == "popover_gpencil_layers") {
+    return k_popover_gpencil_layers;
+  }
+  if (name == "popover_gpencil_materials") {
+    return k_popover_gpencil_materials;
+  }
+  if (name == "popover_vertex_groups") {
+    return k_popover_vertex_groups;
+  }
+  if (name == "popover_gpencil_primitive") {
+    return k_popover_gpencil_primitive;
+  }
+  if (name == "popover_imagepaint_cavity") {
+    return k_popover_imagepaint_cavity;
+  }
+  if (name == "popover_color_attributes") {
+    return k_popover_color_attributes;
+  }
+  if (name == "popover_gpencil_vertex_color") {
+    return k_popover_gpencil_vertex_color;
   }
   if (name == "popover_overlay_bones") {
     return k_popover_overlay_bones;

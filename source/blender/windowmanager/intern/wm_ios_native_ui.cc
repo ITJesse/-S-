@@ -1429,6 +1429,13 @@ static void apply_canvas(bContext *C, wmWindow *win)
           RNA_property_boolean_get(&space_ptr, prop))
       {
         RNA_property_boolean_set(&space_ptr, prop, false);
+        /* (-=S=- sculpt, 12-11) The update hides the shelf's regions through
+         * #ED_region_visibility_change_update, whose #ED_area_init needs the window in the
+         * context: without it the tick crashed the first time a mode opened with its shelf
+         * showing (Grease Pencil's Sculpt Mode). No area in the context: with the view's own
+         * area there, the update fades the shelf out instead, and this tick, which sees it on
+         * until the fade ends, starts the fade again every frame. */
+        ContextOverride override(C, win, nullptr, nullptr);
         RNA_property_update(C, &space_ptr, prop);
       }
     }
@@ -1573,6 +1580,14 @@ static const char *gpencil_pie_context(const Object *ob)
   switch (ob->mode) {
     case OB_MODE_PAINT_GREASE_PENCIL:
       return "gpencil_draw";
+    case OB_MODE_SCULPT_GREASE_PENCIL:
+      return "gpencil_sculpt";
+    case OB_MODE_WEIGHT_GREASE_PENCIL:
+      return "gpencil_weight";
+    case OB_MODE_VERTEX_GREASE_PENCIL:
+      return "gpencil_vertex";
+    case OB_MODE_EDIT:
+      return "gpencil_edit";
     default:
       return nullptr;
   }
@@ -1580,7 +1595,9 @@ static const char *gpencil_pie_context(const Object *ob)
 
 static Paint *active_paint(wmWindow *win, Object *ob)
 {
-  if (ob == nullptr || !((ob->mode & OB_MODE_ALL_PAINT) || gpencil_pie_context(ob))) {
+  if (ob == nullptr || !((ob->mode & OB_MODE_ALL_PAINT) || gpencil_pie_context(ob)) ||
+      ob->mode == OB_MODE_EDIT) /* (Grease Pencil's Edit Mode: tools, no brush.) */
+  {
     return nullptr;
   }
   Main *bmain = G_MAIN;
@@ -1737,6 +1754,12 @@ static std::string build_state(bContext *C, wmWindow *win, const ViewTarget &tar
                    std::max(std::min(size.soft_max, 500.0), size_now));
         add_slider(*sliders, "strength", "Strength", "%", BKE_brush_alpha_get(paint, brush),
                    strength.soft_min, strength.soft_max);
+        if (ob->mode == OB_MODE_WEIGHT_GREASE_PENCIL) {
+          /* Weight Paint's own value, the weight the brush paints (the master's ruling: the
+           * third meter there, on L2 alone). */
+          add_slider(*sliders, "weight", "Weight", "%", BKE_brush_weight_get(paint, brush), 0.0,
+                     1.0);
+        }
       }
     }
     else if (ed::sharit_sculpt::brush_value_range(C, BrushValue::Size, &size) &&
@@ -2360,6 +2383,14 @@ static bool run_command(bContext *C,
       else if (key == "falloff") {
         ed::sharit_sculpt::brush_value_set(C, BrushValue::Falloff, value);
       }
+      else if (key == "weight") {
+        /* (-=S=- sculpt, 12-09) Grease Pencil's Weight Paint: the weight the brush paints. */
+        Paint *paint = BKE_paint_get_active_from_context(C);
+        if (Brush *brush = paint ? BKE_paint_brush(paint) : nullptr) {
+          BKE_brush_weight_set(paint, brush, float(std::clamp(value, 0.0, 1.0)));
+          WM_main_add_notifier(NC_SCENE | ND_TOOLSETTINGS, nullptr);
+        }
+      }
     }
   }
   else if (cmd == "render") {
@@ -2575,18 +2606,30 @@ static void gamepad_orbit(wmWindow *win, PointerRNA &rv3d_ptr, const float2 stic
   float rot[3][3];
   quat_to_mat3(rot, quat);
 
+  /* -=S=- (editors, 12-17; GitHub issue 19) Preferences' Orbit Method: with Trackball the view
+   * turns about its own up and right axes, any orientation, as a finger's orbit does; with
+   * Turntable about the world's up, the horizon level and no flip over the top. */
+  const bool trackball = (U.flag & USER_TRACKBALL) != 0;
+
   /* Keep the camera from flipping over the top / bottom, like a game camera. */
   float3 forward;
   mul_v3_m3v3(forward, rot, float3(0.0f, 0.0f, -1.0f));
   const float elevation = std::asin(std::clamp(forward.z, -1.0f, 1.0f));
   const float limit = DEG2RADF(89.0f);
-  pitch = std::clamp(elevation + pitch, -limit, limit) - elevation;
+  if (!trackball) {
+    pitch = std::clamp(elevation + pitch, -limit, limit) - elevation;
+  }
 
   float3 right;
   mul_v3_m3v3(right, rot, float3(1.0f, 0.0f, 0.0f));
   normalize_v3(right);
+  float3 up_axis(0.0f, 0.0f, 1.0f);
+  if (trackball) {
+    mul_v3_m3v3(up_axis, rot, float3(0.0f, 1.0f, 0.0f));
+    normalize_v3(up_axis);
+  }
   float rot_yaw[3][3], rot_pitch[3][3], turn[3][3];
-  axis_angle_normalized_to_mat3(rot_yaw, float3(0.0f, 0.0f, 1.0f), yaw);
+  axis_angle_normalized_to_mat3(rot_yaw, up_axis, yaw);
   axis_angle_normalized_to_mat3(rot_pitch, right, pitch);
   mul_m3_m3m3(turn, rot_yaw, rot_pitch);
 
@@ -2646,6 +2689,7 @@ static void gamepad_tick(bContext *C, wmWindowManager *wm)
                                have_pad ? pad.left_y : 0.0f,
                                have_pad ? pad.left_trigger : 0.0f);
   if (!have_pad) {
+    ed::sharit::dev_bench_orbit(false); /* -=S=- (editors, 12-16) Bench builds: the orbit's end. */
     gamepad_set_modifiers(false, false, false);
     g_pad.last_time = -1.0;
     g_pad.orbiting = false;
@@ -2800,10 +2844,12 @@ static void gamepad_tick(bContext *C, wmWindowManager *wm)
       gamepad_orbit(target.win, rv3d_ptr, stick, dt);
     }
     ED_region_tag_redraw(target.view.region);
+    ed::sharit::dev_bench_orbit(true);
   }
   else {
     g_pad.orbiting = false;
     g_pad.pivot.reset();
+    ed::sharit::dev_bench_orbit(false);
   }
 }
 

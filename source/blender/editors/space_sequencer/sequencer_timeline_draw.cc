@@ -41,6 +41,9 @@
 #include "ED_markers.hh"
 #include "ED_mask.hh"
 #include "ED_sequencer.hh"
+#ifdef WITH_APPLE_CROSSPLATFORM
+#  include "ED_sharit_frame.hh" /* -=S=- (usd, 12-16): #path_label_shorten. */
+#endif
 #include "ED_space_api.hh"
 #include "ED_time_scrub_ui.hh"
 
@@ -855,6 +858,13 @@ static void draw_seq_text_get_source(const Strip *strip, char *r_source, size_t 
     default:
       break;
   }
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (usd, 12-16): a file in the app's own folder is shown from its folder there on, not with
+   * the container's path before it. Only what is drawn; the strip's path is not changed. */
+  if (ELEM(strip->type, STRIP_TYPE_IMAGE, STRIP_TYPE_MOVIE, STRIP_TYPE_SOUND)) {
+    ed::sharit::path_label_shorten(r_source, source_maxncpy);
+  }
+#endif
 }
 
 static size_t draw_seq_text_get_overlay_string(const TimelineDrawContext &ctx,

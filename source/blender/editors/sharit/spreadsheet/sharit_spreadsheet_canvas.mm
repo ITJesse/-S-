@@ -1367,8 +1367,12 @@ void spreadsheet_dataset_native(const bContext *C, ARegion *region)
     return;
   }
   /* Blender's panels are built and drawn; with the list on, the host's canvas covers them and the
-   * region is native (touches go to the list only). */
-  canvas::region_draw(*C, *region, sheet_on(C), make_dataset_client);
+   * region is native (touches go to the list only). -=S=- (editors, 12-14: "Fix them first") The
+   * list is the Spreadsheet's data sets in Touch, without the development switch (the cells
+   * stay behind it): the bar's "Data Sets" opens the region (`k_header_spreadsheet`). */
+  const bool on = CTX_wm_space_spreadsheet(C) != nullptr &&
+                  U.interface_style.style == USER_INTERFACE_STYLE_TOUCH && frame_active();
+  canvas::region_draw(*C, *region, on, make_dataset_client);
 }
 
 }  // namespace blender::ed::sharit

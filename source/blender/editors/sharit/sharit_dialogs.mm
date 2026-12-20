@@ -28,6 +28,7 @@
 #import <UIKit/UIKit.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -456,6 +457,43 @@ bool alert_native(bContext *C,
     }
   });
   trace("question: native alert '%s'", g_text.c_str());
+  return true;
+}
+
+bool rename_native(bContext *C,
+                   const std::string &title,
+                   const std::string &value,
+                   std::function<void(bContext *C, const std::string *name)> done)
+{
+  /* -=S=- (interface, 12-14, "Fix them first": F2 and a marker's double tap) The iPad's own
+   * rename: an alert with one text field holding the name, Cancel and Rename (Return renames). */
+  auto text = std::make_shared<std::string>(value);
+  const std::vector<AlertButton> buttons = {{IFACE_("Cancel"), 0, false, true, false},
+                                            {IFACE_("Rename"), 1, true, false, false}};
+  if (!alert_native(C, title, "", buttons, [text, done](bContext *C, const int id) {
+        done(C, id == 1 ? text.get() : nullptr);
+      }))
+  {
+    return false;
+  }
+  /* (Before the alert is presented, a run-loop turn from now: its field comes with it.) */
+  NSString *initial = [NSString stringWithUTF8String:value.c_str()] ?: @"";
+  [g_alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+    field.text = initial;
+    field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    field.autocorrectionType = UITextAutocorrectionTypeNo;
+    field.returnKeyType = UIReturnKeyDone;
+    field.accessibilityIdentifier = @"rename.field";
+    __weak UITextField *weak_field = field;
+    [field addAction:[UIAction actionWithHandler:^(UIAction *) {
+             UITextField *f = weak_field;
+             *text = (f.text ?: @"").UTF8String;
+           }]
+        forControlEvents:UIControlEventEditingChanged];
+  }];
+  g_text += " | field '" + value + "'";
+  trace("rename: native alert '%s'", g_text.c_str());
   return true;
 }
 

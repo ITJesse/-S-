@@ -22,6 +22,10 @@ test the bench looks at the screen the test left, as the native views list it
   limit ends before its text does (the dump's `cut`). Not an editable text field (the master,
   12-07: a field scrolls its text while it is edited, and a resting field truncating its text is
   the system's own way).
+  -=S=- (the master, 12-11) Nor a one-line label that ends in an ellipsis (iOS's tail truncation,
+  the dump's `tail`) inside a list row that says the whole text to VoiceOver: an element above it
+  whose accessibility label holds that text (a channel row's name, `SHAnimChannelRowView`). A row
+  whose name is lost for real (clipped, or not said whole) still counts.
 - **broken word**: a label laid out on several lines with a line break inside a word (a line that
   ends in a letter or digit before a line that starts with one).
 - **blender-drawn** (decision 40, 12-06: "touch mode should not have any blender looking windows
@@ -91,6 +95,24 @@ def _text_field(v):
         v.get("c") in ("UITextView", "SKKitTextView")
 
 
+def _said_whole(v, views):
+    """(-=S=- 12-11) A tail-truncated label whose text an element above it says in full."""
+    text = str(v.get("t") or "").strip()
+    if not v.get("tail") or not text:
+        return False
+    by_id = {u["i"]: u for u in views}
+    seen = set()
+    i = v.get("p", -1)
+    while i in by_id and i not in seen and i >= 0:
+        seen.add(i)
+        # (A label's own wrapper, `SKLabel` around its UILabel, is the same text: not the row.)
+        label = "" if by_id[i].get("c", "").endswith("Label") else str(by_id[i].get("l") or "")
+        if label:
+            return text in label
+        i = by_id[i].get("p", -1)
+    return False
+
+
 def findings(views):
     """The findings on one screen: a sorted list of (rule, what)."""
     views = [v if isinstance(v, dict) else dict(v) for v in views]
@@ -118,7 +140,8 @@ def findings(views):
         if fw < MIN_TARGET - 0.5 or fh < MIN_TARGET - 0.5:
             out.add(("small", "%s (touch area %.0f x %.0f)" % (_name(v), fw, fh)))
     for v in views:
-        if v.get("cut") and _area(v.get("vis", [0, 0, 0, 0])) and not _text_field(v):
+        if v.get("cut") and _area(v.get("vis", [0, 0, 0, 0])) and not _text_field(v) and \
+                not _said_whole(v, views):
             out.add(("cut", _name(v)))
         lines = v.get("lines") or []
         for first, second in zip(lines, lines[1:]):
@@ -134,7 +157,12 @@ def ledger_name(region):
     if region.get("popup"):
         return "popup:" + ",".join(sorted(set(region.get("blocks") or []))) or "popup:?"
     kind = "ui" if region.get("buttons") else "region"
-    return "%s/%s (%s)" % (region.get("area") or "?", region.get("region") or "?", kind)
+    name = "%s/%s (%s)" % (region.get("area") or "?", region.get("region") or "?", kind)
+    if region.get("window"):
+        # (12-15) A region of another Blender window (a temporary window: on the iPad a floating
+        # panel): all of it is Blender's own, its editor's document included.
+        return "window %s: %s" % (region["window"], name)
+    return name
 
 
 def after_test(b, name, results_dir):

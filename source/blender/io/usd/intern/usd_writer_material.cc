@@ -85,6 +85,7 @@ static const pxr::TfToken result("result", pxr::TfToken::Immortal);
 static const pxr::TfToken varname("varname", pxr::TfToken::Immortal);
 static const pxr::TfToken out("out", pxr::TfToken::Immortal);
 static const pxr::TfToken normal("normal", pxr::TfToken::Immortal);
+static const pxr::TfToken occlusion("occlusion", pxr::TfToken::Immortal);
 static const pxr::TfToken ior("ior", pxr::TfToken::Immortal);
 static const pxr::TfToken file("file", pxr::TfToken::Immortal);
 static const pxr::TfToken raw("raw", pxr::TfToken::Immortal);
@@ -440,6 +441,52 @@ static void process_inputs(const USDExporterContext &usd_export_context,
   }
 }
 
+/**
+ * -=S=- (U6): the material's occlusion texture back to UsdPreviewSurface `occlusion`: an Image
+ * Texture node labelled #USD_OCCLUSION_LABEL (as the importer keeps one), connected to nothing.
+ */
+static void export_occlusion_texture(const USDExporterContext &usd_export_context,
+                                     const Material *material,
+                                     pxr::UsdShadeMaterial &usd_material,
+                                     pxr::UsdShadeShader &preview_surface,
+                                     const std::string &active_uvmap_name,
+                                     ReportList *reports)
+{
+  if (!material->nodetree) {
+    return;
+  }
+  for (bNode *node : material->nodetree->all_nodes()) {
+    if (node->type_legacy != SH_NODE_TEX_IMAGE || node->id == nullptr ||
+        !StringRef(node->label).startswith(USD_OCCLUSION_LABEL))
+    {
+      continue;
+    }
+    const StringRef label = node->label;
+    const pxr::TfToken channel = label.endswith("(G)") ? usdtokens::g :
+                                 label.endswith("(B)") ? usdtokens::b :
+                                 label.endswith("(A)") ? usdtokens::a :
+                                                         usdtokens::r;
+    pxr::UsdShadeShader texture = create_usd_preview_shader(
+        usd_export_context, usd_material, node);
+    texture.CreateOutput(channel, pxr::SdfValueTypeNames->Float);
+    preview_surface.CreateInput(usdtokens::occlusion, pxr::SdfValueTypeNames->Float)
+        .ConnectToSource(pxr::UsdShadeConnectionSourceInfo(
+            texture.ConnectableAPI(), channel, pxr::UsdShadeAttributeType::Output));
+    if (usd_export_context.export_params.export_textures) {
+      export_texture(usd_export_context, node);
+    }
+    if (bNodeSocket *socket = bke::node_find_socket(*node, SOCK_IN, "Vector"_ustr)) {
+      if (pxr::UsdShadeInput st_input = texture.CreateInput(usdtokens::st,
+                                                            pxr::SdfValueTypeNames->Float2))
+      {
+        create_uv_input(
+            usd_export_context, socket, usd_material, st_input, active_uvmap_name, reports);
+      }
+    }
+    return;
+  }
+}
+
 static void create_usd_preview_surface_material(const USDExporterContext &usd_export_context,
                                                 const Material *material,
                                                 pxr::UsdShadeMaterial &usd_material,
@@ -464,6 +511,8 @@ static void create_usd_preview_surface_material(const USDExporterContext &usd_ex
   /* Handle the primary "surface" output. */
   process_inputs(
       usd_export_context, usd_material, preview_surface, surface_node, active_uvmap_name, reports);
+  export_occlusion_texture(
+      usd_export_context, material, usd_material, preview_surface, active_uvmap_name, reports);
 
   /* Handle the "displacement" output if it meets our requirements. */
   if (bNode *displacement_node = find_displacement_node(material)) {

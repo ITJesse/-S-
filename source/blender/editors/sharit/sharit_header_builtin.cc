@@ -400,6 +400,13 @@ static const char *const k_header_info = R"JSON(
  * File and Essentials libraries), the display popover, the search, Filters, and the Asset
  * Details region (Blender's `screen.region_toggle` for `TOOL_PROPS`, shown pressed while that
  * region shows). */
+/* -=S=- (editors, 12-14: "Fix them first", A3; agreed with the master) No "Asset Details" toggle
+ * in `asset_view`: the Asset Browser's details region is Blender-drawn and left out of Touch for
+ * 1.05 (`frame_region_hidden`); it comes back with a native view of it. */
+/* -=S=- (editors, 12-15; the master, by the user's rule of 12-14) No "Filters" button in
+ * `asset_view` either: `ASSETBROWSER_PT_filter` stays Blender's popover (its settings are not on
+ * a path the reader takes), so Touch leaves it out for 1.05; Desktop keeps it. Lost in Touch:
+ * listing only some asset types. It comes back described natively (stage 4). */
 static const char *const k_header_file_browser = R"JSON(
 {
   "root": "space",
@@ -456,9 +463,7 @@ static const char *const k_header_file_browser = R"JSON(
       "id": "asset_view", "side": "trailing", "when": "browse_mode == 'ASSETS' and params",
       "rows": [
         {"kind": "popover", "popover": "ASSETBROWSER_PT_display", "icon": "IMGDISPLAY"},
-        {"kind": "text", "prop": "params.filter_search", "text": "Search"},
-        {"kind": "popover", "popover": "ASSETBROWSER_PT_filter", "icon": "FILTER"},
-        {"kind": "toggle", "prop": "show_region_tool_props", "text": "Asset Details", "icon": "PREFERENCES"}
+        {"kind": "text", "prop": "params.filter_search", "text": "Search"}
       ]
     }
   ]
@@ -469,7 +474,9 @@ static const char *const k_header_file_browser = R"JSON(
  * Selected (active where Blender's selection filter applies) and the row filters. -=S=-
  * (interface, 12-10: decision 40) The dataset, as pickers: the evaluation state, the geometry
  * component and the domain (Blender's dataset tree, its `TOOLS` region, is closed in Touch until
- * the Editors list's "Blender's Toolbar" opens it; `sharit_screen_frame.cc`). */
+ * the Editors list's "Blender's Toolbar" opens it; `sharit_screen_frame.cc`). -=S=- (editors,
+ * 12-14: "Fix them first") The dataset tree is the native list now (`spreadsheet_dataset_native`)
+ * and "Data Sets" shows and hides it, as View > Toolbar. */
 static const char *const k_header_spreadsheet = R"JSON(
 {
   "root": "space",
@@ -485,6 +492,7 @@ static const char *const k_header_spreadsheet = R"JSON(
     {
       "id": "dataset", "side": "leading",
       "rows": [
+        {"kind": "toggle", "prop": "show_region_toolbar", "text": "Data Sets", "icon": "OUTLINER"},
         {"kind": "enum", "prop": "object_eval_state", "text": "Evaluation State", "show_text": true},
         {"kind": "enum", "prop": "geometry_component_type", "text": "Component", "show_text": true},
         {"kind": "enum", "prop": "attribute_domain", "text": "Domain", "show_text": true}
@@ -569,6 +577,12 @@ static const char *const k_header_image = R"JSON(
 {
   "root": "space",
   "sections": [
+    {
+      "id": "back", "side": "leading", "when": "window.screen.show_fullscreen",
+      "rows": [
+        {"kind": "operator", "operator": "screen.back_to_previous", "icon": "BACK", "text": "Back", "show_text": true}
+      ]
+    },
     {
       "id": "mode", "side": "leading",
       "rows": [

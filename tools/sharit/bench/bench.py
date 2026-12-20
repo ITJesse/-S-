@@ -56,7 +56,8 @@ _SENT = collections.deque(maxlen=24)
 
 # Kit controls that keep a touch that began on them (`SKTouchClaiming`): a panel does not scroll
 # for a drag that starts on one.
-CLAIMING_CLASSES = ("SKColorWheel", "SKColorSquare", "SKColorStrip", "SKGrip")
+# -=S=- (sculpt, 12-15) `SKCurveView` claims a touch on a point or a handle: scrolls keep off it.
+CLAIMING_CLASSES = ("SKColorWheel", "SKColorSquare", "SKColorStrip", "SKGrip", "SKCurveView")
 
 class BenchError(Exception):
     """The bench could not do what was asked (not a fault in SHARiT)."""
@@ -348,6 +349,17 @@ class Bench:
 
     def place_window(self):
         """Moves the app's Mac window to this copy's place, keeping its size."""
+        # -=S=- (interface, 12-15): a copy's window can start minimized in the Dock (copy 2 did
+        # at every launch: on no desktop, its scene in the background, every run void).
+        self.py(self._OBJC + (
+            "_ws = _msg(_msg(_objc.objc_getClass(b'NSApplication'), b'sharedApplication'),"
+            " b'windows')\n"
+            "for _i in range(_msg(_ws, b'count', restype=ctypes.c_ulong)):\n"
+            "    _w = _msg(_ws, b'objectAtIndex:', _i, argtypes=(ctypes.c_ulong,))\n"
+            "    if _msg(_w, b'isMiniaturized', restype=ctypes.c_bool):\n"
+            "        _msg(_w, b'deminiaturize:', None, restype=None,"
+            " argtypes=(ctypes.c_void_p,))\n"
+            "result = 1"))
         mac_w, mac_h, _, _ = self.py(self._OBJC + "result = _sizes()")
         x, y = self._origin()
         self.py(self._OBJC + (
@@ -1344,6 +1356,38 @@ def _sizes():
                 raise BenchError("the blender-drawn ledger did not come")
             time.sleep(0.01)
 
+    def native_popup_contents(self, refresh=True):
+        """What each native popover, menu or search list on screen holds (interface, 12-15: a
+        native popover can open with nothing in it, and "a native container opened" does not say
+        so). One entry per popup, in the order they show (the last is the newest): `cls` and
+        `frame`; `sections` (the titles of its section headers); `rows` (how many row views:
+        setting rows, menu rows, list cells); `controls` (how many buttons, switches, sliders,
+        fields and the like); `texts` (up to 30 of the texts it shows); `empty` (true when it
+        holds no row, no control and no text: an audit row for such a popup is "opens empty",
+        not "native"). Read from the view list, so it costs one `views()`."""
+        views = self.views(refresh=refresh)
+        out = []
+        for popup in [v for v in views if v.cls in self.POPUP_CLASSES and
+                      v["vis"][2] > 0 and v["vis"][3] > 0]:
+            at = self._now(popup, views)
+            inside = [v for v in views if v is not popup and v["vis"][2] > 0 and
+                      v["vis"][3] > 0 and self._under(v, at, views)]
+            ours = [v for v in inside if v.cls.startswith(("SK", "SH"))]
+            sections = [v.text for v in ours if v.cls in ("SKSectionHeader", "SKPanelHeader") and
+                        v.text]
+            rows = [v for v in ours if "Row" in v.cls or "Cell" in v.cls]
+            controls = [v for v in ours if any(k in v.cls for k in (
+                "Button", "Switch", "Toggle", "Slider", "Field", "Segment", "Stepper", "Curve",
+                "Wheel", "Swatch", "Picker"))]
+            texts = []
+            for v in inside:
+                if v.text and v.text not in texts:
+                    texts.append(v.text)
+            out.append({"cls": popup.cls, "frame": popup.frame, "sections": sections,
+                        "rows": len(rows), "controls": len(controls), "texts": texts[:30],
+                        "empty": not rows and not controls and not texts})
+        return out
+
     # ------------------------------------------------------------------ pictures
 
     def shot(self, name, timeout=10.0):
@@ -1663,14 +1707,38 @@ result = _found
                 raise BenchError("a presentation the reset dismissed is still there: %s" % left)
         return found
 
-    def reset(self, style="TOUCH", pie=True, tools=True, kept=True):
+    def _reset_recovery_prompt(self):
+        """(sculpt, 12-10 r2) The "Recover Unsaved Work?" prompt a test left up answered with the
+        app's own "Not Now" (`recovery_not_now_request`, as test_recovery answers it), so its
+        window goes with it. Dismissed without an answer (the presentations' reset below), the
+        prompt's window stayed up empty and took every touch: each later test failed "a touch
+        cannot reach Tools" (run 48, 9 in a row). Returns the prompt's state as found."""
+        report = os.path.join(self.run, "recovery_not_now.txt")
+        self._remove(report)
+        self._write(os.path.join(self.docs, "recovery_not_now_request"), "state")
+        self._wait_file(report, 10.0, "the recovery prompt's state")
+        time.sleep(0.1)
+        with open(report) as f:
+            state = f.read().strip()
+        if state != "no dialog":
+            print("       (reset: the recovery prompt (%s): answered Not Now)" % state, flush=True)
+            self._remove(report)
+            self._write(os.path.join(self.docs, "recovery_not_now_request"), "not now")
+            self._wait_file(report, 10.0, "the answer to the recovery prompt")
+            time.sleep(0.2)
+            self._views = None
+        return state
+
+    def reset(self, style="TOUCH", pie=True, tools=True, kept=True, keep_prompts=False):
         """Blender's factory startup file in the given interface style, popups closed, and (with
         `pie`) the pie system's pies as they come. A test that checks that a changed pie is kept
         across a relaunch passes `pie=False` on the reset after the relaunch. With `tools`, Touch's
         tool column open (it is kept across launches when folded into its Tools button: a test
         that left it folded would leave every later test without tools); a test of the folded
         column kept across a relaunch passes `tools=False`. With `kept` False the bench's kept
-        preferences are left as they are (a test of the shipped defaults, interface 12-09)."""
+        preferences are left as they are (a test of the shipped defaults, interface 12-09). With
+        `keep_prompts` what the app's windows present is left up (test_recovery's prompt, there
+        on purpose)."""
         # (editors, 12-09) Before anything that taps: a file selector a failed test left waiting
         # (the system's document picker in its own window over every other, a Save or Import
         # sheet, the library browser) takes every touch, and each later test failed "a touch
@@ -1678,7 +1746,9 @@ result = _found
         self._reset_file_selector()
         # (sculpt, 12-10) Then what the app's own windows present (an alert, a sheet): dismissed,
         # and named in the log, so a presentation left behind names itself.
-        self._reset_overlay_presentations()
+        if not keep_prompts:
+            self._reset_recovery_prompt()
+            self._reset_overlay_presentations()
         # The pie first: a pie left open (a test that failed with it open) stands at the middle
         # of the screen, and a tap there (the popup taps below, the next test's) is a tap on its
         # centre, which steps to the next palette and saves it. Four such steps left bench copy
@@ -1732,6 +1802,11 @@ result = _found
             "import bpy\n"
             "if bpy.context.preferences.view.interface_style != %r:\n"
             "    bpy.context.preferences.view.interface_style = %r\n"
+            # -=S=- (sculpt, 12-10) The view's text as Blender's defaults have it: a test that
+            # turned the view's name or the object's info off and stopped before putting them back
+            # (the preferences are kept) left every later test's readouts without their lines.
+            "bpy.context.preferences.view.show_view_name = True\n"
+            "bpy.context.preferences.view.show_object_info = True\n"
             "bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=False)\n" % (style, style),
             timeout=60.0, window=False)
         # The dock closed, Blender's popups (the splash) closed and the frame's row of reports

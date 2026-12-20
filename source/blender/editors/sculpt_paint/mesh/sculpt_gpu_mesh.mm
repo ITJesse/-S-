@@ -62,6 +62,11 @@
 #include "BKE_subdiv_ccg.hh"
 #include "BKE_subdiv_eval.hh"
 
+#include "GPU_init_exit.hh"
+
+#include "engines/sharit_sculpt/sharit_frame.hh"
+
+#include "editors/sculpt_paint/paint_cursor.hh"
 #include "editors/sculpt_paint/mesh/mesh_brush_common.hh"
 #include "editors/sculpt_paint/mesh/sculpt_automask.hh"
 #include "editors/sculpt_paint/mesh/sculpt_filter.hh"
@@ -5960,6 +5965,18 @@ bool mesh_normals(const Object &object,
   }
 }
 
+/** -=S=- (12-09): the shaders a first hover and a first Sculpt Mode frame need (the brush
+ * cursor's gradient, the sculpt renderer's), asked for so Blender's shader threads have them
+ * compiled before then. */
+void shaders_compile_ahead()
+{
+  if (!GPU_is_init()) {
+    return;
+  }
+  cursor_shaders_compile_ahead();
+  draw::sharit_sculpt::shaders_compile_ahead();
+}
+
 /** The hook set when the app starts. */
 struct RegisterMeshNormals {
   RegisterMeshNormals()
@@ -5967,6 +5984,9 @@ struct RegisterMeshNormals {
     bke::pbvh::mesh_gpu_normals = mesh_normals;
     /* -=S=- (12-09): the kernels are compiled on their own thread a moment after the app's
      * first frame, long before anything needs them. */
+    /* Before them (half a second after that frame): the shaders of the first hover and of the
+     * first Sculpt Mode frame, on Blender's shader threads. */
+    kernels_compile_when_app_draws(shaders_compile_ahead, 0.5);
     kernels_compile_when_app_draws(kernels_compile_begin, 1.0);
   }
 } register_mesh_normals;

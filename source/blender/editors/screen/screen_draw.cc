@@ -382,9 +382,18 @@ void ED_screen_draw_edges(wmWindow *win)
   bScreen *screen = WM_window_get_active_screen(win);
   screen->do_draw = false;
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-16) A full-screen screen too (a render, Maximize, ctrl-space): the frame
+   * insets its editor the same way, and the strips beside it were left with the last picture
+   * drawn there (the old 3D view's grid beside a render). */
+  if (screen->state != SCREENNORMAL && !ed::sharit::frame_active()) {
+    return;
+  }
+#else
   if (screen->state != SCREENNORMAL) {
     return;
   }
+#endif
 #ifdef WITH_APPLE_CROSSPLATFORM
   if (ed::sharit::frame_active()) {
     /* SHARiT Classic Touch: no edges; the window no editor covers (beside the dock) is filled. */

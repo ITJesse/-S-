@@ -90,6 +90,8 @@
 #include "IMB_imbuf.hh"
 #include "IMB_imbuf_types.hh"
 #include "interface_intern.hh"
+#include "ED_sharit_dev_bench.hh" /* -=S=- (editors, 12-16) #dev_bench_stick_lift */
+#include "ED_sharit_dialogs.hh" /* -=S=- (interface, 12-14) #splash_native */
 #include "ED_sharit_frame.hh"
 #include "ED_sharit_running_tool.hh"
 /* SHARiT's shared sculpt actions (decision 33, step 6a; `notes/sculpt-6a-contract.md`). */
@@ -119,6 +121,7 @@
 #include "sharit_pane_bar.hh"
 #include "sharit_panel_bind.hh"
 #include "sharit_panel_desc.hh"
+#include "ED_sharit_action.hh" /* -=S=- (editors, 12-11) */
 #include "sharit_touch_layout_private.hh"
 #include "sharit_addon_sidebar.hh" /* (editors, 12-08: add-ons) */
 
@@ -202,16 +205,12 @@ MainView blender::ed::sharit::touch_layout_private::main_view(bContext *C)
  * while their native views draw; -=S=- (interface, 12-10) the Spreadsheet's dataset tree), with a
  * toolbar the frame closes now or its switch has open. Not
  * the 3D view's: the tool column is its toolbar. */
-bool blender::ed::sharit::touch_layout_private::toolbar_entry_wanted(const MainView &mv)
+bool blender::ed::sharit::touch_layout_private::toolbar_entry_wanted(const MainView & /*mv*/)
 {
-  if (mv.area == nullptr ||
-      !ELEM(mv.area->spacetype, SPACE_CLIP, SPACE_SEQ, SPACE_NODE, SPACE_IMAGE, SPACE_SPREADSHEET))
-  {
-    return false;
-  }
-  const ARegion *tools = BKE_area_find_region_type(mv.area, RGN_TYPE_TOOLS);
-  return tools != nullptr &&
-         (frame_region_hidden(mv.area, tools) || frame_blender_region_shown(RGN_TYPE_TOOLS));
+  /* -=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") No editor's: the tool
+   * column, the canvas's tool control and the dock's Tool tab hold what Blender's toolbar held
+   * (`test_main_editor_tools_shelves.py`). (Kept for the layout check's "toolbar:read".) */
+  return false;
 }
 
 /** Runs `fn` with Blender's context in the main 3D view (as its header's buttons have). */
@@ -229,6 +228,104 @@ void blender::ed::sharit::touch_layout_private::in_main_view(
   }
   fn(mv);
 }
+
+/* -------------------------------------------------------------------- */
+/** -=S=- (editors, 12-11: decision 40, the master's "A") The editor whose tools the tool column
+ * shows: the main 3D view, or an Image Editor as the main editor (UV, Mask, Paint: Blender's own
+ * toolbar and tool header there go, `frame_region_hidden`). Blender's tool lists and its tool
+ * system are per editor (`IMAGE_PT_tools_active`, `WM_toolsystem_ref_from_context` in that
+ * area), so the column's readers and its tool choice run in that editor.
+ * \{ */
+
+/** The frame's main area when its tools are the column's (a 3D view or an Image Editor). */
+static ScrArea *tool_view_area(bContext *C, short *r_spacetype = nullptr)
+{
+  const MainView mv = main_view(C);
+  /* -=S=- (editors, 12-13: "Fix them first", A1) The Video Sequencer as the main editor too
+   * (`SEQUENCER_PT_tools_active`: the preview's tools, the timeline's, both). */
+  if (mv.win == nullptr || mv.area == nullptr ||
+      !ELEM(mv.area->spacetype, SPACE_VIEW3D, SPACE_IMAGE, SPACE_SEQ) ||
+      BKE_area_find_region_type(mv.area, RGN_TYPE_WINDOW) == nullptr)
+  {
+    return nullptr;
+  }
+  if (r_spacetype) {
+    *r_spacetype = mv.area->spacetype;
+  }
+  return mv.area;
+}
+
+/** Runs `fn` with Blender's context in that editor (its main region); false when there is none. */
+static bool in_tool_view(bContext *C, const std::function<void()> &fn)
+{
+  short spacetype = 0;
+  if (tool_view_area(C, &spacetype) == nullptr) {
+    return false;
+  }
+  const door::Scope scope(C, door::Where::main_view(spacetype));
+  if (!scope.ok()) {
+    return false;
+  }
+  fn();
+  return true;
+}
+
+/** Blender's toolbar panel class of that editor (`space_toolsystem_toolbar.py`). */
+static const char *tool_panel_class(const short spacetype)
+{
+  switch (spacetype) {
+    case SPACE_IMAGE:
+      return "IMAGE_PT_tools_active";
+    case SPACE_SEQ: /* -=S=- (editors, 12-13) */
+      return "SEQUENCER_PT_tools_active";
+    default:
+      return "VIEW3D_PT_tools_active";
+  }
+}
+
+/** The tool list's key: the 3D view's mode (`CTX_data_mode_string`), or the Image Editor's own
+ * mode ("image_uv:<object mode>", "image_paint", "image_mask", "image_view"; Blender's
+ * `SpaceImage.mode`). */
+static std::string tool_view_mode(bContext *C)
+{
+  std::string mode;
+  ScrArea *area = tool_view_area(C);
+  if (area && area->spacetype == SPACE_SEQ) {
+    /* -=S=- (editors, 12-13) The Sequencer's list is its view type's (Blender's
+     * `SpaceSeq.view`: the timeline, the preview, both). */
+    const SpaceSeq *sseq = reinterpret_cast<const SpaceSeq *>(area->spacedata.first());
+    return "sequencer:" + std::to_string(sseq ? int(sseq->view) : 0);
+  }
+  if (area && area->spacetype == SPACE_IMAGE) {
+    const SpaceImage *sima = reinterpret_cast<const SpaceImage *>(area->spacedata.first());
+    switch (sima ? int(sima->mode) : -1) {
+      case SI_MODE_UV: {
+        /* (Blender's UV list also follows the object's mode: Edit Mode's UV tools.) */
+        std::string ob_mode;
+        in_tool_view(C, [&]() { ob_mode = CTX_data_mode_string(C); });
+        return "image_uv:" + ob_mode;
+      }
+      case SI_MODE_PAINT:
+        return "image_paint";
+      case SI_MODE_MASK:
+        return "image_mask";
+      default:
+        return "image_view";
+    }
+  }
+  in_tool_view(C, [&]() { mode = CTX_data_mode_string(C); });
+  return mode;
+}
+
+/** The active tool of that editor (its `bToolRef`), or none. */
+static bToolRef *tool_view_ref(bContext *C)
+{
+  bToolRef *tref = nullptr;
+  in_tool_view(C, [&]() { tref = WM_toolsystem_ref_from_context(C); });
+  return tref;
+}
+
+/** \} */
 
 static Binding bind_path(const MainView &mv, const Root root, const char *path)
 {
@@ -286,7 +383,8 @@ std::string blender::ed::sharit::touch_layout_private::quoted(const std::string 
 }
 void blender::ed::sharit::touch_layout_private::queue_operator(const char *idname,
                                                                door::OpSettings props,
-                                                               const bool invoke)
+                                                               const bool invoke,
+                                                               const bool in_tool_editor)
 {
   const std::string id = idname;
   /* What the operator opens (a popover, a dialog, a search: Blender places these at the
@@ -296,8 +394,9 @@ void blender::ed::sharit::touch_layout_private::queue_operator(const char *idnam
   UIWindow *uiwin = blender_window();
   const double points_wide = uiwin ? double(uiwin.bounds.size.width) : 0.0;
   const double ax = anchor[0], ay = anchor[1], aw = anchor[2], ah = anchor[3];
-  enqueue_edit(nullptr, [id, props, invoke, anchored, ax, ay, aw, ah, points_wide](bContext *C) {
-    in_main_view(C, [&](const MainView &mv) {
+  enqueue_edit(nullptr, [id, props, invoke, anchored, ax, ay, aw, ah, points_wide, in_tool_editor](
+                           bContext *C) {
+    auto run = [&](const MainView &mv) {
       wmOperatorType *ot = WM_operatortype_find(id.c_str(), true);
       if (ot == nullptr) {
         return;
@@ -307,12 +406,16 @@ void blender::ed::sharit::touch_layout_private::queue_operator(const char *idnam
       rcti before[1];
       bool other = false;
       const int popups_before = popups_blender_rects(before, 1, &other);
+      /* -=S=- (editors, 12-16) Where the pointer was, given back once the popup is placed. */
+      int pointer_was[2] = {0, 0};
       if (anchored && points_wide > 1.0 && mv.win) {
         const double s = double(WM_window_native_pixel_x(mv.win)) / points_wide;
         const int h = WM_window_native_pixel_y(mv.win);
         scale = float(s);
         BLI_rcti_init(&control, int(ax * s), int((ax + aw) * s), h - int((ay + ah) * s),
                       h - int(ay * s));
+        pointer_was[0] = mv.win->runtime->eventstate->xy[0];
+        pointer_was[1] = mv.win->runtime->eventstate->xy[1];
         /* The pointer under the control for now; the popup is put exactly once it is open. */
         mv.win->runtime->eventstate->xy[0] = BLI_rcti_cent_x(&control);
         mv.win->runtime->eventstate->xy[1] = std::clamp(control.ymin - int(40.0 * s), 0, h - 1);
@@ -328,7 +431,48 @@ void blender::ed::sharit::touch_layout_private::queue_operator(const char *idnam
       {
         popups_place_newest(C, mv.win, &control, scale);
       }
-    });
+      if (anchored && points_wide > 1.0 && mv.win) {
+        /* -=S=- (editors, 12-16) The pointer back where it was, and no tooltip of Blender's for
+         * what lay under it meanwhile: 40 pt below the Asset Browser's Import Settings the
+         * pointer rested on the asset grid, and Blender's tooltip for an asset came up 0.65 s
+         * after the native popover closed, for seconds. */
+        mv.win->runtime->eventstate->xy[0] = pointer_was[0];
+        mv.win->runtime->eventstate->xy[1] = pointer_was[1];
+        WM_tooltip_clear(C, mv.win);
+      }
+    };
+    if (in_tool_editor) {
+      /* -=S=- (editors, 12-11) */
+      if (!in_tool_view(C, [&]() { run(main_view(C)); })) {
+        trace("touch layout: %s not run: no 3D view or Image Editor is the main editor", id.c_str());
+      }
+    }
+    else if (main_view(C).region == nullptr) {
+      /* -=S=- (interface, 12-15) The main editor is no 3D view (an Image Editor after Render
+       * Image, the UV Editor or any drawer editor made full screen). "In the main 3D view" ran
+       * nothing there, without a word: the top row's Render, Help, New, Export and the Menus
+       * list opened nothing, and Open, Save, Import, Undo and Redo did nothing. Those are the
+       * window's (Blender's top bar), not the 3D view's: they run in the main editor, whatever
+       * it is, and the operator's own poll says what cannot run there, as in Blender. */
+      const door::Scope scope(C, door::Where::main_view());
+      if (scope.ok()) {
+        run(main_view(C));
+      }
+      else {
+        /* (A call dropped for want of its place says so.) */
+        trace("touch layout: %s not run: no main editor", id.c_str());
+      }
+    }
+    else {
+      bool ran = false;
+      in_main_view(C, [&](const MainView &mv) {
+        ran = true;
+        run(mv);
+      });
+      if (!ran) {
+        trace("touch layout: %s not run: the main 3D view was not found", id.c_str());
+      }
+    }
   });
 }
 
@@ -504,6 +648,13 @@ static std::vector<EditorType> editor_types(bContext *C, bScreen *screen, ScrAre
       }
       continue;
     }
+    if (frame_active() && (STREQ(it.identifier, "PREFERENCES") || STREQ(it.identifier, "PROJECT")))
+    {
+      /* -=S=- (interface, 12-18, with the master's word, for Build 9) Not in Touch: Blender's
+       * Preferences and Project Settings are all Blender-drawn as an editor (decision 40);
+       * Preferences is the app menu's native sheet, Project Settings is left out for 1.05. */
+      continue;
+    }
     EditorType t;
     t.id = it.identifier;
     t.name = it.name ? it.name : it.identifier;
@@ -662,7 +813,10 @@ static void drawer_editor_set(bContext *C, const MainView &mv, const std::string
     }
     {
       door::Scope scope(C, door::Where::region_of(mv.win, main, region));
+      /* -=S=- (editors, 12-15) Touch's own split: the operator is left out of Touch otherwise. */
+      touch_left_out_own(true);
       door::operator_call(C, split, false, {{"direction", "'HORIZONTAL'"}, {"factor", "0.25"}});
+      touch_left_out_own(false);
     }
     for (ScrArea &a : mv.screen->areabase) {
       if (!before.contains(&a)) {
@@ -712,6 +866,11 @@ static void editors_pick(bContext *C, const std::string &id)
                      id == "r:toolbar" ? RGN_TYPE_TOOLS :
                                          RGN_TYPE_UI;
     ARegion *region = mv.area ? BKE_area_find_region_type(mv.area, type) : nullptr;
+    if (mv.v3d == nullptr) {
+      /* -=S=- (editors, 12-18) Another editor's sidebar is the native set ("r:sidebar_set"),
+       * its toolbar and asset shelf are native elsewhere: never Blender's region in Touch. */
+      return;
+    }
     if (mv.v3d && type == RGN_TYPE_UI && region) {
       /* -=S=- (interface, 12-09) The 3D view's sidebar is the native panel: Blender's own switch
        * only, as View > Sidebar and N (the panel follows it). */
@@ -817,6 +976,17 @@ static const NativePopover *native_popover_set(const std::string &name)
       {"VIEW3D_PT_overlay_edit_curves", {"popover_overlay_edit_curves", 140.0}},
       {"VIEW3D_PT_overlay_sculpt_curves", {"popover_overlay_sculpt_curves", 180.0}},
       {"VIEW3D_PT_overlay_grease_pencil_options", {"popover_overlay_grease_pencil", 560.0}},
+      /* -=S=- (sculpt, 12-15) Grease Pencil's Layers and Materials. */
+      {"TOPBAR_PT_grease_pencil_layers", {"popover_gpencil_layers", 480.0}},
+      {"TOPBAR_PT_grease_pencil_materials", {"popover_gpencil_materials", 440.0}},
+      /* -=S=- (sculpt, 12-15) Vertex Groups, the primitives' thickness curve, Cavity Mask. */
+      {"VIEW3D_PT_slots_vertex_groups", {"popover_vertex_groups", 400.0}},
+      {"TOPBAR_PT_gpencil_primitive", {"popover_gpencil_primitive", 320.0}},
+      {"VIEW3D_PT_tools_imagepaint_options_cavity", {"popover_imagepaint_cavity", 360.0}},
+      /* -=S=- (sculpt, 12-15) Grease Pencil's Color Attribute (Draw and Vertex Paint Mode). */
+      {"TOPBAR_PT_grease_pencil_vertex_color", {"popover_gpencil_vertex_color", 560.0}},
+      /* -=S=- (sculpt, 12-15) Color Attributes (Vertex Paint; Sculpt Mode with a paint brush). */
+      {"VIEW3D_PT_slots_color_attributes", {"popover_color_attributes", 400.0}},
   };
   for (const auto &entry : popovers) {
     if (name == entry.first) {
@@ -887,6 +1057,67 @@ struct BoundControl {
   std::string path;
   bool is_bool;
 };
+
+/** -=S=- (interface, 12-19, the master's word for 1.05) The main editor's header row: its leading
+ * groups, a gap that grows, its trailing groups, in one row, as the drawer bar's
+ * (`sharit_pane_bar.mm`). Where the row doesn't fit, the titled buttons fold to their icon
+ * (`SHEditorHeader foldTitlesToFit:gap:`); where it doesn't fit even so, it scrolls sideways,
+ * cut at its own edges: a group never lies on another (the frame group lay on the playback
+ * group at every iPad width but 1376). A touch between the groups goes to the editor below. */
+@interface SHHeaderScrollView : UIScrollView
+@property(nonatomic, weak) SHEditorHeader *header;
+@property(nonatomic) CGFloat gap;
+@end
+
+@implementation SHHeaderScrollView {
+  CALayer *_cut;
+}
+
+- (void)layoutSubviews
+{
+  [super layoutSubviews];
+  SHEditorHeader *header = self.header;
+  if (header && self.bounds.size.width > 0.0) {
+    [header foldTitlesToFit:self.bounds.size.width gap:self.gap];
+  }
+  /* Cut sideways only when it scrolls (the glass's shadow shows above and below, and at the
+   * ends while it fits). */
+  const bool scrolls = self.contentSize.width > self.bounds.size.width + 0.5;
+  if (scrolls) {
+    if (_cut == nil) {
+      _cut = [CALayer layer];
+      _cut.backgroundColor = UIColor.blackColor.CGColor;
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _cut.frame = CGRectInset(self.bounds, 0.0, -24.0);
+    [CATransaction commit];
+    if (self.layer.mask != _cut) {
+      self.layer.mask = _cut;
+    }
+  }
+  else if (self.layer.mask) {
+    self.layer.mask = nil;
+    if (self.contentOffset.x != 0.0) {
+      self.contentOffset = CGPointZero;
+    }
+  }
+}
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
+{
+  UIView *hit = [super hitTest:point withEvent:event];
+  SHEditorHeader *header = self.header;
+  if (hit == self || hit == self.subviews.firstObject ||
+      (header && (hit == header.leading || hit == header.trailing)) ||
+      (hit && hit.class == UIView.class && hit.superview == self.subviews.firstObject))
+  {
+    return nil; /* (The row, a stack or the gap: no group there.) */
+  }
+  return hit;
+}
+
+@end
 
 /** Passes touches through except on its controls. */
 /** The tool column's scroll view. A drag that starts on a tool button scrolls (UIKit's default
@@ -1200,6 +1431,13 @@ static void tool_lit(SKButton *b, const bool on)
                        completion:nil];
     }
   }
+}
+
+/** -=S=- (editors, 12-11) The same light for another tool control (the drawer Image Editor's
+ * column, `sharit_image_tools.mm`): one look for the tool in use everywhere. */
+void blender::ed::sharit::tool_button_lit(void *button, const bool on)
+{
+  tool_lit((__bridge SKButton *)button, on);
 }
 
 /** SHARiT (editors, 12-06): the Tools button. A tap folds or unfolds the tool column (its action;
@@ -1807,12 +2045,30 @@ static NSString *footer_detail(const ScrArea *area)
  * regions in the drawer (`sharit_screen_frame.cc`, #frame_drawer_sidebar_native). */
 static const char *drawer_sidebar_set(const ScrArea *area)
 {
+  /* -=S=- (editors, 12-12: decision 40, Image piece 2) The drawer's Image Editor while its canvas
+   * is native: its sidebar's Tool tab, the active tool's and the brush's settings (Blender's tool
+   * header, closed there), read by interface's area sidebar set. Its own sidebar stays Blender's
+   * rule (not #frame_drawer_sidebar_native). */
+  if (area && area->spacetype == SPACE_IMAGE &&
+      frame_region_native(BKE_area_find_region_type(area, RGN_TYPE_WINDOW)))
+  {
+    return "sharit_area_sidebar:Tool";
+  }
+  if (area && frame_drawer_sidebar_read(area->spacetype)) {
+    /* -=S=- (interface, 12-16, with the master's word: the user's rule of 12-14) Every category
+     * of the editor's own sidebar, the panels the layout reader reads whole (the others are left
+     * out of Touch); none when no panel would show (no Sidebar button then). */
+    bContext *C = door::context();
+    return C ? area_sidebar_set_if_any(C, main_view(C).win, const_cast<ScrArea *>(area)) : nullptr;
+  }
   if (area == nullptr || !frame_drawer_sidebar_native(area->spacetype)) {
     return nullptr;
   }
   switch (area->spacetype) {
     case SPACE_CLIP:
       return "tooltab_clip_editor";
+    case SPACE_ACTION: /* -=S=- (editors, 12-11) Not the Timeline's (none then). */
+      return action_drawer_sidebar_set(area);
     default:
       return nullptr;
   }
@@ -1824,21 +2080,25 @@ static const char *drawer_sidebar_set(const ScrArea *area)
 static std::vector<ModeTool> mode_tools(bContext *C, std::string *r_mode)
 {
   std::vector<ModeTool> tools;
-  in_main_view(C, [&](const MainView &) {
-    *r_mode = CTX_data_mode_string(C);
-    static const char *expr =
+  /* -=S=- (editors, 12-11) In the tool view: the 3D view's or the Image Editor's list. */
+  short spacetype = SPACE_VIEW3D;
+  tool_view_area(C, &spacetype);
+  *r_mode = tool_view_mode(C);
+  in_tool_view(C, [&]() {
+    const std::string expr = std::string(
         "(lambda T, H, ctx: '\\n'.join("
         "'-' if g is None else '\\n'.join("
         "'%d\\t%s\\t%s\\t%d' % (i, t.idname, t.label, "
         "(H._icon_value_from_icon_handle(t.icon) if t.icon else 0)) "
         "for t in (g if type(g) in (tuple, list) else (g,)) if hasattr(t, 'idname')) "
         "for i, g in enumerate(T.tools_from_context(ctx))))("
-        "__import__('bl_ui.space_toolsystem_toolbar').space_toolsystem_toolbar."
-        "VIEW3D_PT_tools_active, "
+        "__import__('bl_ui.space_toolsystem_toolbar').space_toolsystem_toolbar.") +
+        tool_panel_class(spacetype) +
+        ", "
         "__import__('bl_ui.space_toolsystem_common').space_toolsystem_common."
         "ToolSelectPanelHelper, __import__('bpy').context)";
     char *result = nullptr;
-    if (!BPY_run_string_as_string(C, nullptr, expr, nullptr, &result) || result == nullptr) {
+    if (!BPY_run_string_as_string(C, nullptr, expr.c_str(), nullptr, &result) || result == nullptr) {
       trace("touch layout: Blender's tool list could not be read (mode %s)", r_mode->c_str());
       return;
     }
@@ -1890,7 +2150,10 @@ static std::map<std::string, std::string> tool_group_memory_sync(bContext *C,
     }
     quoted += c;
   }
-  in_main_view(C, [&](const MainView &) {
+  /* -=S=- (editors, 12-11) In the tool view, with its editor's toolbar class. */
+  short spacetype = SPACE_VIEW3D;
+  tool_view_area(C, &spacetype);
+  in_tool_view(C, [&]() {
     const std::string expr =
         "(lambda T, a: '\\n'.join("
         "'%s\\t%s' % (g[0].idname, "
@@ -1899,9 +2162,8 @@ static std::map<std::string, std::string> tool_group_memory_sync(bContext *C,
         "if type(g) is tuple and g and g[0] is not None and "
         "[T._tool_group_active.__setitem__(g[0].idname, i) "
         "for i, t in enumerate(g) if t is not None and t.idname == a] is not None))("
-        "__import__('bl_ui.space_toolsystem_toolbar').space_toolsystem_toolbar."
-        "VIEW3D_PT_tools_active, '" +
-        quoted + "')";
+        "__import__('bl_ui.space_toolsystem_toolbar').space_toolsystem_toolbar." +
+        std::string(tool_panel_class(spacetype)) + ", '" + quoted + "')";
     char *result = nullptr;
     if (!BPY_run_string_as_string(C, nullptr, expr.c_str(), nullptr, &result) || result == nullptr)
     {
@@ -2011,6 +2273,8 @@ static const char *mode_brush_shelf(const std::string &mode)
       {"grease_pencil_sculpt", "VIEW3D_AST_brush_gpencil_sculpt"},
       {"grease_pencil_weight", "VIEW3D_AST_brush_gpencil_weight"},
       {"grease_pencil_vertex", "VIEW3D_AST_brush_gpencil_vertex"},
+      /* -=S=- (editors, 12-11) The Image Editor's Paint mode (`tool_view_mode`). */
+      {"image_paint", "IMAGE_AST_brush_paint"},
   };
   for (const auto &shelf : shelves) {
     if (mode == shelf[0]) {
@@ -2026,14 +2290,15 @@ void blender::ed::sharit::touch_layout_private::set_tool(const std::string &idna
    * set up, which takes its drag's fallback from it (`tool_group_memory_sync`). */
   enqueue_edit(nullptr, [](bContext *C) {
     std::string active;
-    in_main_view(C, [&](const MainView &) {
-      if (bToolRef *tref = WM_toolsystem_ref_from_context(C)) {
-        active = tref->idname;
-      }
-    });
+    /* -=S=- (editors, 12-11) The tool view's (the 3D view's or the Image Editor's). */
+    if (bToolRef *tref = tool_view_ref(C)) {
+      active = tref->idname;
+    }
     tool_group_memory_sync(C, active);
   });
-  queue_operator("WM_OT_tool_set_by_id", {{"name", quoted(idname)}});
+  /* -=S=- (editors, 12-11) In the tool view: the 3D view's tool, or the main Image Editor's
+   * (its own tool system), chosen inside Blender's loop. */
+  queue_operator("WM_OT_tool_set_by_id", {{"name", quoted(idname)}}, true, true);
 }
 
 /** Development (drawer drag check): a pan whose state and translation the check sets, fed to the
@@ -2136,6 +2401,50 @@ static std::string drag_modals_running()
   return names;
 }
 
+/** -=S=- (editors, 12-18) An editor's sidebar as native panels, in a popover from `from`: as tall
+ * as its panels, and never over the floating row of the main editor's groups (the drawer bar's
+ * Sidebar button since 12-12; the Editors list's Sidebar row for a main editor since 12-18). */
+static void present_sidebar_popover(UIView *content, UIView *from)
+{
+  /* -=S=- (editors, 12-12; the master, 12-11) At most the room between that row and the
+   * button (it was 480 pt always, and its top edge hid the 3D view's overlays row). */
+  [content layoutIfNeeded];
+  CGFloat content_h = 0.0;
+  NSMutableArray<UIView *> *look = [NSMutableArray arrayWithObject:content];
+  while (look.count) {
+    UIView *v = look.firstObject;
+    [look removeObjectAtIndex:0];
+    if ([v isKindOfClass:UIScrollView.class]) {
+      content_h = ((UIScrollView *)v).contentSize.height;
+      break;
+    }
+    [look addObjectsFromArray:v.subviews];
+  }
+  UIView *root = from.window;
+  CGFloat room = 480.0;
+  if (root) {
+    const CGFloat top = root.safeAreaInsets.top + touch_right_column_top();
+    const CGRect at = [from convertRect:from.bounds toView:root];
+    /* Above the button: down from the floating row; below it (a bar at the drawer's top, a
+     * side drawer's): down to the window's bottom. The popover goes where it fits (below
+     * first), so the larger room is its cap, and above it never reaches the row. (At least
+     * 160 pt: in a very short window it may then reach the row, which is better than a
+     * popover too small to use. Measured once, as it opens.) */
+    const CGFloat above = CGRectGetMinY(at) - top - 12.0;
+    const CGFloat below = root.bounds.size.height - root.safeAreaInsets.bottom -
+                          CGRectGetMaxY(at) - 12.0;
+    room = MAX(MAX(above, below), 160.0);
+  }
+  const CGFloat height = MIN(content_h > 0.0 ? MAX(content_h + 24.0, 120.0) : 480.0,
+                             MIN(480.0, room));
+  /* (The host fits its popover to its sections as they change: never past this room.) */
+  panel_popover_height_limit((__bridge void *)content, MIN(480.0, room));
+  [SKPopover presentContent:content
+              preferredSize:CGSizeMake(360.0, height)
+                   fromView:from
+                  onDismiss:nil];
+}
+
 @implementation SHTouchLayout {
   std::vector<BoundControl> _bound;
   NSMutableArray<SKButton *> *_tool_buttons;
@@ -2202,11 +2511,25 @@ static std::string drag_modals_running()
   BOOL _puck_lifted;
   CGPoint _puck_home;
   CGPoint _puck_lifted_to;
+  /** -=S=- (interface, 12-11) The open puck moved right of Undo's column, where Undo had no room
+   * above it (#sk_placeUndo): where it was; closed again, it goes back unless the person dragged
+   * it in between. */
+  BOOL _puck_sided;
+  CGPoint _puck_sided_from;
+  /** `movedByPerson` when it was moved aside (a drag of theirs since then makes the spot
+   * theirs). */
+  BOOL _puck_sided_moved;
   /** (editors, 12-07) #sk_puckLayoutChanged running (the room's pass may move the puck). */
   BOOL _puck_relayout;
   /** (editors, 12-07) The launch's puck follows Undo's place (#sk_placePuckHome) until the person
    * opens or drags it. */
   BOOL _puck_home_follows;
+  /** -=S=- (editors, 12-18) The dot shown moved clear of the native controls (#sk_keepDotClear):
+   * where it was wanted (the person's spot, or the layout's) and where it shows. Never saved. */
+  BOOL _dot_cleared;
+  BOOL _dot_clearing;
+  CGPoint _dot_wanted;
+  CGPoint _dot_cleared_to;
   NSLayoutConstraint *_tools_bottom;
   /** The column ends the sections' gap above Undo: off while the arrows are hidden (-=S=- 12-09,
    * #sk_toolsReachBottom). */
@@ -2372,7 +2695,7 @@ static std::string drag_modals_running()
   NSUInteger _statistics_listed;
   NSLayoutConstraint *_redo_leading;
   std::string _redo_name;
-  UIScrollView *_editor_header_scroll;
+  SHHeaderScrollView *_editor_header_scroll;
   bool _editor_header_shown;
   id _modifier_observer;
 }
@@ -2565,7 +2888,11 @@ static std::string drag_modals_running()
   _puck = [[SKPuck alloc] initWithFrame:CGRectMake(0, 0, 120, 120)];
   _puck.layout = SKPuckLayoutPrototype;
   _puck.positionDefaultsKey = @"sharit.touch.puck";
-  _puck.hidesWithHardwareKeyboard = YES;
+  /* -=S=- (interface, 12-11) Kept with a hardware keyboard: the user, after build 6 ("Keep the
+   * dot"): with a keyboard attached the puck had gone entirely, dot and all, and the Gizmos
+   * popover's Puck switch did nothing (a switch that silently does nothing). The person's
+   * switch (`userHidden`) alone shows and hides it. */
+  _puck.hidesWithHardwareKeyboard = NO;
   _puck.quickMenuHandler = ^(SKPuck *puck) {
     popups_anchor_next(puck);
     open_menu("SCREEN_MT_user_menu"); /* Quick Favorites. */
@@ -2589,6 +2916,9 @@ static std::string drag_modals_running()
   SKPuckControls *pad = [[SKPuckControls alloc] initWithFrame:CGRectZero];
   pad.changed = ^(BOOL on, CGPoint stick, BOOL l1, BOOL l2) {
     GHOST_iosTouchPadSet(on, float(stick.x), float(stick.y), l1, l2);
+    if (!on) {
+      dev_bench_stick_lift(); /* -=S=- (editors, 12-16) Bench builds: the lift's time. */
+    }
   };
   /* (editors, 12-10, the user) While a transform runs the stick is the axis puck
    * (#touch_transform_mirror): its X, Y, Z are the axis keys of the Transform Modal Map
@@ -3348,8 +3678,6 @@ static std::string g_last_scene_tab = "RENDER";
 /** The strip over Properties for the scene tabs: 44 pt and the groups' 8 pt below it. */
 static constexpr CGFloat k_scene_strip = 52.0;
 
-/** (editors, 12-08: add-ons) A rail id for an add-on's sidebar category: this, then its name. */
-static const std::string k_addon_tab = "addon:";
 
 static void set_properties_tab(const std::string &tab)
 {
@@ -3373,56 +3701,6 @@ static void set_properties_tab(const std::string &tab)
     return;
   }
   std::string tab = _tab_ids[size_t(i)];
-  if (tab.compare(0, k_addon_tab.size(), k_addon_tab) == 0) {
-    /* (editors, 12-08: add-ons) Blender's sidebar on the add-on's category, or closed when it
-     * shows that one (the frame's and Blender's switches, as Editors > Blender's Sidebar). The
-     * rail keeps Properties' tab selected (#sk_refreshDockWithContext). */
-    const std::string category = tab.substr(k_addon_tab.size());
-    enqueue_edit(nullptr, [category](bContext *C2) {
-      const MainView mv = main_view(C2);
-      if (mv.area == nullptr) {
-        return;
-      }
-      /* (interface, with editors, 12-08) Shown natively in the dock when the layout reader reads
-       * the category whole (`sharit_panels.mm`): its tab stays selected, as any tab, and another
-       * tab gives Properties back (#set_properties_tab). */
-      if (addon_sidebar_native_show(C2, mv.area, category)) {
-        /* (Blender's sidebar open on another category: closed, not both showing.) */
-        if (!addon_sidebar_open(mv.area).empty()) {
-          editors_pick(C2, "r:sidebar");
-        }
-        return;
-      }
-      /* (A category Blender draws: no category natively in the dock meanwhile.) */
-      addon_sidebar_native_clear();
-      if (mv.v3d && mv.win) {
-        /* -=S=- (interface, 12-09) The 3D view's sidebar is the native panel: it opens on the
-         * category, or closes when it shows that one already. */
-        const bool open_now = view3d_sidebar_open(mv.win);
-        const std::vector<std::string> shown = view3d_sidebar_categories(C2, mv.win);
-        if (open_now && view3d_sidebar_category(mv.win, shown) == category) {
-          queue_set(Root::View3D, "show_region_ui", 0, true);
-          return;
-        }
-        view3d_sidebar_category_set(mv.win, category);
-        if (!open_now) {
-          queue_set(Root::View3D, "show_region_ui", 1, true);
-        }
-        ED_area_tag_redraw(mv.area);
-        return;
-      }
-      const std::string open = addon_sidebar_open(mv.area);
-      if (open == category) {
-        editors_pick(C2, "r:sidebar");
-        return;
-      }
-      addon_sidebar_category_set(mv.area, category);
-      if (open.empty()) {
-        editors_pick(C2, "r:sidebar");
-      }
-    });
-    return;
-  }
   if (tab == k_scene_group) {
     /* The scene tab shown last (if Blender offers it now), else the first. */
     tab = std::find(_scene_ids.begin(), _scene_ids.end(), g_last_scene_tab) != _scene_ids.end() ?
@@ -3560,34 +3838,12 @@ static void set_properties_tab(const std::string &tab)
   if (free_items) {
     MEM_delete(const_cast<EnumPropertyItem *>(items_c));
   }
-  /* (editors, 12-08: add-ons, the user's "Blender-drawn today, native after") The add-ons' own
-   * categories of the main editor's sidebar, after Properties' tabs: a tap opens Blender's
-   * sidebar on that category (#sk_tabPicked), another closes it. None with no add-on. */
-  const std::vector<std::string> addon_categories = addon_sidebar_categories(
-      C, main_view(C).area);
-  if (!addon_categories.empty()) {
-    [items addObject:[SKEnumItem separatorWithName:nil]];
-    ids.emplace_back();
-    for (const std::string &category : addon_categories) {
-      [items addObject:[SKEnumItem itemWithIdentifier:ns(k_addon_tab + category)
-                                                 name:ns(category)
-                                                 icon:nil]];
-      ids.push_back(k_addon_tab + category);
-    }
-  }
+  /* -=S=- (editors, 12-13: the user, 12-12) The rail is Properties' own tabs only: "That bar is for
+   * object properties ... It's not for add-ons." An add-on's sidebar categories are where
+   * Blender's sidebar has them: the 3D view's native sidebar's More menu, another editor's
+   * Blender's Sidebar (Editors list). (From 12-08 they were rail tabs after a separator too.) */
   if (current_is_scene) {
     selected = NSInteger(std::find(ids.begin(), ids.end(), k_scene_group) - ids.begin());
-  }
-  /* (interface, with editors, 12-08) An add-on's category shown natively: its tab selected. */
-  if (const std::string native = addon_sidebar_native_shown(); !native.empty()) {
-    const auto it = std::find(ids.begin(), ids.end(), k_addon_tab + native);
-    if (it != ids.end()) {
-      selected = NSInteger(it - ids.begin());
-    }
-    else {
-      /* (Its add-on disabled: the category is gone, Properties' own tab again.) */
-      addon_sidebar_native_clear();
-    }
   }
   if (ids != _tab_ids) {
     _tab_ids = ids;
@@ -3647,15 +3903,13 @@ static void set_properties_tab(const std::string &tab)
  * again when the mode changes), a group showing its tool in use; the active tool lit. */
 - (void)sk_rebuildToolsWithContext:(bContext *)C activeTool:(const std::string &)active_tool
 {
-  std::string mode;
-  const MainView mv = main_view(C);
-  if (mv.region != nullptr) {
-    in_main_view(C, [&](const MainView &) { mode = CTX_data_mode_string(C); });
-  }
+  /* -=S=- (editors, 12-11) The tool view's mode: the 3D view's, or the main Image Editor's. */
+  const bool tool_view = tool_view_area(C) != nullptr;
+  std::string mode = tool_view ? tool_view_mode(C) : std::string();
   if (mode != _tools_mode || !_tools_read) {
     _tools_mode = mode;
-    _mode_tools = mv.region ? mode_tools(C, &mode) : std::vector<ModeTool>();
-    _tools_read = !_mode_tools.empty() || mv.region == nullptr;
+    _mode_tools = tool_view ? mode_tools(C, &mode) : std::vector<ModeTool>();
+    _tools_read = !_mode_tools.empty() || !tool_view;
     for (UIView *v in [_tool_column.arrangedSubviews copy]) {
       [_tool_column removeArrangedSubview:v];
       [v removeFromSuperview];
@@ -3740,11 +3994,9 @@ static void set_properties_tab(const std::string &tab)
    * (the Tool tab's Drag) changes. */
   {
     std::string fallback;
-    in_main_view(C, [&](const MainView &) {
-      if (bToolRef *tref = WM_toolsystem_ref_from_context(C)) {
-        fallback = tref->idname_fallback;
-      }
-    });
+    if (bToolRef *tref = tool_view_ref(C)) { /* -=S=- (editors, 12-11) */
+      fallback = tref->idname_fallback;
+    }
     const std::string key = _tools_mode + "\t" + active_tool + "\t" + fallback;
     if (key != _tools_memory_key && !_mode_tools.empty()) {
       _tools_memory_key = key;
@@ -4327,6 +4579,33 @@ static void set_properties_tab(const std::string &tab)
     return [NSString stringWithFormat:@"stroking=%d|count=%d|ms=%.1f", int(g_stroking),
                                       g_refreshes, g_refresh_seconds * 1000.0];
   }
+  if ([request hasPrefix:@"area_sidebar:"]) {
+    /* (Development, interface 12-12: the drawer editor's sidebar category in a popover from the
+     * drawer bar, as editors' bar button will open it: `sharit_area_sidebar:<category>`.) */
+    bContext *C = door::context();
+    const MainView mv = C ? main_view(C) : MainView();
+    ScrArea *drawer = mv.screen ? frame_drawer_area(mv.screen, nullptr) : nullptr;
+    ARegion *region = drawer ? BKE_area_find_region_type(drawer, RGN_TYPE_WINDOW) : nullptr;
+    if (region == nullptr) {
+      return @"no drawer";
+    }
+    const std::string set = std::string("sharit_area_sidebar:") +
+                            [request substringFromIndex:13].UTF8String;
+    UIView *content = (__bridge_transfer UIView *)panel_popover_view_in(set.c_str(), mv.win, drawer,
+                                                                         region);
+    if (content == nil) {
+      return @"no view";
+    }
+    content.accessibilityIdentifier = @"area-sidebar";
+    /* -=S=- (interface, 12-12) Never taller than its popover, as the bar button's: the rest
+     * scrolls (without it the host grew past the popover and its lower rows were out of reach). */
+    panel_popover_height_limit((__bridge void *)content, 480.0);
+    [SKPopover presentContent:content
+                preferredSize:CGSizeMake(360.0, 480.0)
+                     fromView:_drawer_header_bar
+                    onDismiss:nil];
+    return @"shown";
+  }
   SKPuck *puck = _puck;
   if (puck == nil) {
     return @"no puck";
@@ -4384,9 +4663,16 @@ static void set_properties_tab(const std::string &tab)
     [puck setDiameterAndSave:[request substringFromIndex:4].doubleValue];
   }
   else if ([request isEqualToString:@"show"] || [request isEqualToString:@"hide"]) {
-    /* "show": the puck stays with a hardware keyboard (the Mac bench always has one), so a check
-     * can tap its keys; "hide": as the app has it. */
-    puck.hidesWithHardwareKeyboard = [request isEqualToString:@"hide"];
+    /* (Before 12-11 "show" kept the puck with the Mac bench's hardware keyboard, "hide" put the
+     * app's rule back, which hid it on the bench: the checks that end with "hide" left whatever
+     * they did to it out of sight. The app keeps it with a keyboard now, so "hide" puts it back
+     * as a launch has it, its dot (run 54: an open puck left by the stick's checks pushed the
+     * next modules' tools out of the column). Both still answered for the checks that send
+     * them.) */
+    puck.hidesWithHardwareKeyboard = NO;
+    if ([request isEqualToString:@"hide"]) {
+      [puck setCollapsed:YES animated:NO];
+    }
   }
   else if ([request isEqualToString:@"restore"]) {
     /* Back where the user left it (the saved place, as a launch restores it): a check's resize
@@ -5074,10 +5360,7 @@ static NSString *const k_hold_hint = @"Touch and hold for options.";
     }
     UIView *content = (__bridge_transfer UIView *)panel_popover_view_in(set, mv2.win, drawer, region);
     if (content) {
-      [SKPopover presentContent:content
-                  preferredSize:CGSizeMake(360.0, 480.0)
-                       fromView:from
-                      onDismiss:nil];
+      present_sidebar_popover(content, from);
     }
   };
   _drawer_header_bar.tabPicked = ^(NSString *identifier) {
@@ -5090,30 +5373,42 @@ static NSString *const k_hold_hint = @"Touch and hold for options.";
   /* Another main editor's header (described): in the same row, while the 3D view's groups are
    * away. The leading groups scroll when the row is too narrow for all of them. */
   _editor_header = [[SHEditorHeader alloc] init];
-  _editor_header_scroll = [[UIScrollView alloc] init];
+  _editor_header_scroll = [[SHHeaderScrollView alloc] init];
   _editor_header_scroll.translatesAutoresizingMaskIntoConstraints = NO;
   _editor_header_scroll.showsHorizontalScrollIndicator = NO;
-  _editor_header_scroll.clipsToBounds = NO; /* (The glass's shadow.) */
+  _editor_header_scroll.clipsToBounds = NO; /* (The glass's shadow; cut when it scrolls.) */
   _editor_header_scroll.hidden = YES;
+  _editor_header_scroll.header = _editor_header;
+  _editor_header_scroll.gap = k_gap;
   _editor_header.trailing.hidden = YES;
   UIStackView *hdr_leading = _editor_header.leading;
   UIStackView *hdr_trailing = _editor_header.trailing;
-  [_editor_header_scroll addSubview:hdr_leading];
-  [_view addSubview:_editor_header_scroll];
-  [_view addSubview:hdr_trailing];
   {
+    /* -=S=- (interface, 12-19) Leading, a gap that grows, trailing: one row, scrolling as one
+     * (it was the leading groups' scroll beside the trailing ones, pinned right: the scroll's
+     * groups ran on under them). */
+    UIView *spacer = [[UIView alloc] init];
+    spacer.translatesAutoresizingMaskIntoConstraints = NO;
+    [spacer setContentHuggingPriority:UILayoutPriorityDefaultLow
+                              forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *row = [[UIStackView alloc]
+        initWithArrangedSubviews:@[ hdr_leading, spacer, hdr_trailing ]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 0.0;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [_editor_header_scroll addSubview:row];
+    [_view addSubview:_editor_header_scroll];
     UILayoutGuide *content = _editor_header_scroll.contentLayoutGuide;
     UILayoutGuide *frame_guide = _editor_header_scroll.frameLayoutGuide;
-    NSLayoutConstraint *fit = [_editor_header_scroll.widthAnchor
-        constraintEqualToAnchor:hdr_leading.widthAnchor];
-    fit.priority = UILayoutPriorityDefaultLow; /* As wide as its groups, when there's room. */
     [NSLayoutConstraint activateConstraints:@[
-      [hdr_leading.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
-      [hdr_leading.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
-      [hdr_leading.topAnchor constraintEqualToAnchor:content.topAnchor],
-      [hdr_leading.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
-      [hdr_leading.heightAnchor constraintEqualToAnchor:frame_guide.heightAnchor],
-      fit,
+      [spacer.widthAnchor constraintGreaterThanOrEqualToConstant:k_gap],
+      [row.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+      [row.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+      [row.topAnchor constraintEqualToAnchor:content.topAnchor],
+      [row.bottomAnchor constraintEqualToAnchor:content.bottomAnchor],
+      [row.heightAnchor constraintEqualToAnchor:frame_guide.heightAnchor],
+      [row.widthAnchor constraintGreaterThanOrEqualToAnchor:frame_guide.widthAnchor],
     ]];
   }
 
@@ -5338,13 +5633,8 @@ static NSString *const k_hold_hint = @"Touch and hold for options.";
                                                         constant:-k_gap],
     [_editor_header_scroll.topAnchor constraintEqualToAnchor:g_mode.topAnchor],
     [_editor_header_scroll.heightAnchor constraintEqualToConstant:k_group],
-    [_editor_header_scroll.trailingAnchor
-        constraintLessThanOrEqualToAnchor:_editor_header.trailing.leadingAnchor
-                                 constant:-k_gap],
-    [_editor_header.trailing.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor
-                                                           constant:-16.0],
-    [_editor_header.trailing.topAnchor constraintEqualToAnchor:g_mode.topAnchor],
-    [_editor_header.trailing.heightAnchor constraintEqualToConstant:k_group],
+    [_editor_header_scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor
+                                                         constant:-16.0],
     [_status_glass.centerXAnchor constraintEqualToAnchor:_view.centerXAnchor],
     [_status_glass.topAnchor constraintEqualToAnchor:g_mode.topAnchor],
     [_status_glass.heightAnchor constraintEqualToConstant:k_group],
@@ -6139,6 +6429,7 @@ static NSString *const k_hold_hint = @"Touch and hold for options.";
   }
   _puck_relayout = YES;
   [self sk_refreshDrawerRoom];
+  [self sk_keepDotClear]; /* -=S=- (editors, 12-18) */
   _puck_relayout = NO;
 }
 
@@ -6193,6 +6484,184 @@ static NSString *const k_hold_hint = @"Touch and hold for options.";
   }
 }
 
+/** -=S=- (editors, 12-18; the master, for Build 9: "a control that blocks a tool button is a 1.05
+ * fault") Whether the dot's touch target, the square around its circle `r` from `c` (and a 2 pt
+ * gap), lies over one of `avoid`. */
+static bool dot_over(const CGPoint c, const CGFloat r, const std::vector<CGRect> &avoid)
+{
+  const CGRect t = CGRectMake(c.x - r - 2.0, c.y - r - 2.0, 2.0 * (r + 2.0), 2.0 * (r + 2.0));
+  for (const CGRect &a : avoid) {
+    if (CGRectIntersectsRect(t, a)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The nearest place to `want`, inside `room` (the dot's centre's range), where the dot covers
+ * none of `avoid`: pushed off each control it lies over by the shortest way, three steps deep,
+ * then a search of the room. When none fits its 44 pt target (a very small view: the master,
+ * 12-18), its home: the room's lower left. */
+static CGPoint dot_clear_spot(const CGPoint want,
+                              const CGFloat r,
+                              const CGRect room,
+                              const std::vector<CGRect> &avoid)
+{
+  auto clamp = [&](CGPoint p) {
+    p.x = MAX(CGRectGetMinX(room), MIN(p.x, CGRectGetMaxX(room)));
+    p.y = MAX(CGRectGetMinY(room), MIN(p.y, CGRectGetMaxY(room)));
+    return p;
+  };
+  const CGPoint start = clamp(want);
+  if (!dot_over(start, r, avoid)) {
+    return start;
+  }
+  auto dist = [&](const CGPoint p) { return hypot(p.x - want.x, p.y - want.y); };
+  const CGFloat d = r + 2.0 + 0.5;
+  std::vector<CGPoint> level = {start};
+  bool found = false;
+  CGPoint best = start;
+  for (int depth = 0; depth < 3 && !level.empty(); depth++) {
+    std::vector<CGPoint> next;
+    for (const CGPoint p : level) {
+      const CGRect t = CGRectMake(p.x - d, p.y - d, 2.0 * d, 2.0 * d);
+      for (const CGRect &a : avoid) {
+        if (!CGRectIntersectsRect(t, a)) {
+          continue;
+        }
+        for (const CGPoint q : {CGPointMake(CGRectGetMinX(a) - d, p.y),
+                                CGPointMake(CGRectGetMaxX(a) + d, p.y),
+                                CGPointMake(p.x, CGRectGetMinY(a) - d),
+                                CGPointMake(p.x, CGRectGetMaxY(a) + d)})
+        {
+          const CGPoint c = clamp(q);
+          if (!dot_over(c, r, avoid)) {
+            if (!found || dist(c) < dist(best)) {
+              best = c;
+              found = true;
+            }
+          }
+          else {
+            next.push_back(c);
+          }
+        }
+      }
+    }
+    level.swap(next);
+  }
+  if (found) {
+    return best;
+  }
+  /* (A corner the pushes don't reach: the room, every 8 pt.) */
+  for (CGFloat y = CGRectGetMinY(room); y <= CGRectGetMaxY(room); y += 8.0) {
+    for (CGFloat x = CGRectGetMinX(room); x <= CGRectGetMaxX(room); x += 8.0) {
+      const CGPoint c = CGPointMake(x, y);
+      if ((!found || dist(c) < dist(best)) && !dot_over(c, r, avoid)) {
+        best = c;
+        found = true;
+      }
+    }
+  }
+  return found ? best : CGPointMake(CGRectGetMinX(room), CGRectGetMaxY(room));
+}
+
+/** -=S=- (editors, 12-18; the master, for Build 9) The dot covers no native control: where the
+ * person left it, or where the layout put it (a puck closed where it stood, its home), it shows
+ * only while that spot is free. Else it shows the nearest place clear of every native control
+ * (the tool column, Undo and Redo, the top row, the dock, the bars, the capsules), inside the
+ * main editor's room above an open drawer and right of a side one. Again at every layout: a
+ * workspace switched, the drawer opened, the window resized or turned. Never saved: the spot
+ * saved stays the person's, and the dot goes back to it once it is free (the UV Editing tool
+ * column under a dot left from Animation, 12-18: Annotate and Measure couldn't be tapped). Its
+ * touch target is its circle, 44 pt across at least (`SKPuck`'s `pointInside`). */
+- (void)sk_keepDotClear
+{
+  SKPuck *puck = _puck;
+  if (puck == nil || _dot_clearing || puck.hidden || puck.superview != _view || puck.touched ||
+      puck.capturesTouches)
+  {
+    return;
+  }
+  if (!puck.collapsed || puck.accessoryShown) {
+    _dot_cleared = NO;
+    return;
+  }
+  const CGSize size = _view.bounds.size;
+  if (size.width < 1.0 || size.height < 1.0) {
+    return;
+  }
+  const CGRect vf = puck.visibleFrame;
+  const CGPoint now = CGPointMake(CGRectGetMidX(vf), CGRectGetMidY(vf));
+  if (_dot_cleared && hypot(now.x - _dot_cleared_to.x, now.y - _dot_cleared_to.y) > 2.0) {
+    _dot_cleared = NO; /* Moved since: a drag of the person's, or the layout's own placing. */
+  }
+  const CGPoint want = _dot_cleared ? _dot_wanted : now;
+  const CGFloat r = MAX(vf.size.width * 0.5 + 4.0, SKTheme.minimumHitSize * 0.5);
+  /* The room: the window's safe area, the margin the puck keeps from its sides; the main
+   * editor's rectangle; above an open drawer and right of a side one, the standard gap. */
+  CGRect room = CGRectInset(UIEdgeInsetsInsetRect(_view.bounds, _view.safeAreaInsets), 8.0, 8.0);
+  wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+  wmWindow *win = wm ? wm->windows.first() : nullptr;
+  bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+  ScrArea *main = screen ? frame_main_area(screen) : nullptr;
+  if (main && win) {
+    const CGFloat s = CGFloat(WM_window_native_pixel_x(win)) / size.width;
+    const CGFloat win_h = CGFloat(WM_window_native_pixel_y(win));
+    if (s > 0.0) {
+      const CGRect area = CGRectMake(CGFloat(main->totrct.xmin) / s,
+                                     (win_h - CGFloat(main->totrct.ymax + 1)) / s,
+                                     CGFloat(BLI_rcti_size_x(&main->totrct) + 1) / s,
+                                     CGFloat(BLI_rcti_size_y(&main->totrct) + 1) / s);
+      const CGRect in = CGRectIntersection(room, area);
+      if (!CGRectIsNull(in) && in.size.width > 4.0 * r && in.size.height > 4.0 * r) {
+        room = in;
+      }
+    }
+  }
+  const bool open = frame_drawer_open() && !frame_drawer_collapsed();
+  const CGFloat top = CGFloat(frame_drawer_top_pt()), side = CGFloat(frame_drawer_side_pt());
+  if (open && top > CGFloat(frame_drawer_base_pt()) + 1.0) {
+    room.size.height = MIN(CGRectGetMaxY(room), size.height - top - k_gap) - room.origin.y;
+  }
+  if (open && side > 1.0 && side + k_gap > room.origin.x) {
+    room.size.width -= side + k_gap - room.origin.x;
+    room.origin.x = side + k_gap;
+  }
+  room = CGRectInset(room, r, r); /* (The centre's range.) */
+  if (room.size.width < 0.0 || room.size.height < 0.0) {
+    return;
+  }
+  /* What it may not cover: the native groups and controls on the layout (its own view's
+   * children, as #native_rects names them), not the puck, the drawer's divider (a hairline taking
+   * no touch of the dot's) or a view that spans the window (a container). */
+  std::vector<CGRect> avoid;
+  for (UIView *sub in _view.subviews) {
+    if (sub == puck || sub == _drawer_handle || sub.hidden || sub.alpha < 0.01 ||
+        !sub.userInteractionEnabled || CGRectIsEmpty(sub.frame))
+    {
+      continue;
+    }
+    const CGRect f = sub.frame;
+    if (f.size.width * f.size.height > 0.4 * size.width * size.height) {
+      continue;
+    }
+    avoid.push_back(f);
+  }
+  const CGPoint at = dot_clear_spot(want, r, room, avoid);
+  _dot_clearing = YES;
+  if (hypot(at.x - now.x, at.y - now.y) > 0.5) {
+    NSString *key = puck.positionDefaultsKey;
+    puck.positionDefaultsKey = nil; /* (The person's own spot stays saved.) */
+    [puck moveToCenter:at animated:NO];
+    puck.positionDefaultsKey = key;
+  }
+  _dot_clearing = NO;
+  const CGRect moved = puck.visibleFrame;
+  _dot_cleared_to = CGPointMake(CGRectGetMidX(moved), CGRectGetMidY(moved));
+  _dot_cleared = hypot(_dot_cleared_to.x - want.x, _dot_cleared_to.y - want.y) > 0.5;
+  _dot_wanted = want;
+}
+
 - (void)sk_placeUndo
 {
   if (_undo_glass == nil || _tools_glass == nil || _undo_top == nil || _tool_column == nil) {
@@ -6222,12 +6691,47 @@ static NSString *const k_hold_hint = @"Touch and hold for options.";
   /* (editors, 12-07) The on-screen stick and L1 / L2 over the expanded puck reach up into the
    * column's band from the puck's home: Undo (and the column, which ends above Undo) stays the
    * standard gap above them, as above a drawer. */
+  if (_puck && _puck_sided) {
+    if (_puck.movedByPerson && !_puck_sided_moved) {
+      _puck_sided = NO; /* The person dragged it: that spot is theirs. */
+    }
+    else if (!_puck.accessoryShown) {
+      /* Closed to its dot again: back where it was opened. */
+      _puck_sided = NO;
+      NSString *key = _puck.positionDefaultsKey;
+      _puck.positionDefaultsKey = nil;
+      [_puck moveToCenter:_puck_sided_from animated:YES];
+      _puck.positionDefaultsKey = key;
+    }
+  }
   if (_puck && _puck.accessoryShown) {
     const CGRect group = _puck.visibleFrame;
     const CGRect uf = _undo_glass.frame;
     const CGRect band = CGRectMake(CGRectGetMinX(uf) - k_gap, 0.0, uf.size.width + 2.0 * k_gap, h);
     if (CGRectIntersectsRect(group, band)) {
-      y = MIN(y, CGRectGetMinY(group) - k_gap - _undo_glass.bounds.size.height);
+      const CGFloat above = CGRectGetMinY(group) - k_gap - _undo_glass.bounds.size.height;
+      if (above >= tools_top + k_tool_pitch) {
+        y = MIN(y, above);
+      }
+      else {
+        /* -=S=- (interface, 12-11) No room for Undo above the open puck (the drawer open over
+         * half the window, the node editor in it: run 52's layout check, Undo under L1 and the
+         * stick): the open puck moves right of Undo's column, the standard gap from it, and
+         * comes back when it closes. Never saved: the spot saved stays the person's. */
+        const CGRect pf = _puck.frame;
+        const CGPoint now = CGPointMake(CGRectGetMidX(pf), CGRectGetMidY(pf));
+        const CGPoint to = CGPointMake(now.x + (CGRectGetMaxX(band) - CGRectGetMinX(group)),
+                                       now.y);
+        if (!_puck_sided) {
+          _puck_sided = YES;
+          _puck_sided_from = now;
+          _puck_sided_moved = _puck.movedByPerson;
+        }
+        NSString *key = _puck.positionDefaultsKey;
+        _puck.positionDefaultsKey = nil;
+        [_puck moveToCenter:to animated:NO];
+        _puck.positionDefaultsKey = key;
+      }
     }
   }
   _undo_top_y = y;
@@ -6731,35 +7235,43 @@ static constexpr CGFloat k_drawer_header_pt = 46.0;
    * The 3D view's header, tool settings and toolbar have no switch: the top row, the dock's Tool
    * tab and the tool column are them. Each is closed until asked for. */
   if (mv.area != nullptr && BKE_area_find_region_type(mv.area, RGN_TYPE_UI) != nullptr) {
+    const NSUInteger heading_at = items.count;
     [items addObject:[SKEnumItem separatorWithName:@"Blender's Own"]];
     const ARegion *region = BKE_area_find_region_type(mv.area, RGN_TYPE_UI);
-    /* -=S=- (interface, 12-09) The 3D view's: the native panel, open by Blender's own flag. */
-    SKEnumItem *item = [SKEnumItem itemWithIdentifier:@"r:sidebar"
-                                                 name:mv.v3d ? @"Sidebar" : @"Blender's Sidebar"
-                                                 icon:nil];
-    item.checked = region && (mv.v3d ? !(region->flag & RGN_FLAG_HIDDEN) : region->runtime->visible);
-    [items addObject:item];
-    if (mv.v3d == nullptr && BKE_area_find_region_type(mv.area, RGN_TYPE_ASSET_SHELF) != nullptr) {
-      SKEnumItem *shelf = [SKEnumItem itemWithIdentifier:@"r:shelf"
-                                                    name:@"Blender's Asset Shelf"
-                                                    icon:nil];
-      const ARegion *r = BKE_area_find_region_type(mv.area, RGN_TYPE_ASSET_SHELF);
-      shelf.checked = r && r->runtime->visible;
-      [items addObject:shelf];
+    /* -=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") Any main editor but
+     * the 3D view: its sidebar natively (the set the drawer bar's Sidebar button opens: every
+     * category, the panels the layout reader reads whole; the others are left out of Touch), in
+     * a popover from the Editors button; no row when no panel of it would show. Blender's own
+     * sidebar is never offered in Touch. */
+    const bool read = mv.v3d == nullptr;
+    if (read && area_sidebar_set_if_any(C, mv.win, mv.area) != nullptr) {
+      [items addObject:[SKEnumItem itemWithIdentifier:@"r:sidebar_set" name:@"Sidebar" icon:nil]];
+    }
+    else if (!read) {
+      /* -=S=- (interface, 12-09) The 3D view's: the native panel, open by Blender's own flag. */
+      SKEnumItem *item = [SKEnumItem itemWithIdentifier:@"r:sidebar"
+                                                   name:mv.v3d ? @"Sidebar" : @"Blender's Sidebar"
+                                                   icon:nil];
+      item.checked = region &&
+                     (mv.v3d ? !(region->flag & RGN_FLAG_HIDDEN) : region->runtime->visible);
+      [items addObject:item];
+    }
+    /* -=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") No "Blender's Asset
+     * Shelf" row in Touch: the Image Editor's brushes are in the tool column, the Compositor's
+     * node-group assets in the Add sheet (as in Blender's Add menu); measured in
+     * `test_main_editor_tools_shelves.py`. */
+    if (items.count == heading_at + 1) {
+      /* (A heading with no row under it: the native sidebar had nothing to show.) */
+      [items removeLastObject];
     }
   }
   /* Blender's toolbar, for an editor whose toolbar the frame closes (the Movie Clip editor's
    * panels; the Sequencer's and the node editors' tools while their native views draw): closed
    * until asked for, as the sidebar is. Not the 3D view's: the tool column is its toolbar. */
-  if (toolbar_entry_wanted(mv)) {
-    if (BKE_area_find_region_type(mv.area, RGN_TYPE_UI) == nullptr) {
-      [items addObject:[SKEnumItem separatorWithName:@"Blender's Own"]];
-    }
-    SKEnumItem *item = [SKEnumItem itemWithIdentifier:@"r:toolbar" name:@"Blender's Toolbar" icon:nil];
-    const ARegion *tools = BKE_area_find_region_type(mv.area, RGN_TYPE_TOOLS);
-    item.checked = tools && tools->runtime->visible;
-    [items addObject:item];
-  }
+  /* -=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") No "Blender's
+   * Toolbar" row in Touch: the tool column (the Image Editor's tools), the canvas's tool control
+   * (the Video Sequencer's and the node editors') and the dock's Tool tab (the Movie Clip
+   * editor's panels) hold what it held (`test_main_editor_tools_shelves.py`). */
   [items addObject:[SKEnumItem separatorWithName:@"Full Screen"]];
   const std::vector<FullScreenEntry> entries = full_screen_entries(C, mv, editors);
   for (const FullScreenEntry &e : entries) {
@@ -6769,8 +7281,31 @@ static constexpr CGFloat k_drawer_header_pt = 46.0;
     item.checked = e.checked;
     [items addObject:item];
   }
+  __weak UIView *weak_source = source;
   SKMenuHandler pick = ^(SKEnumItem *item) {
     const std::string id = item.identifier.UTF8String;
+    if (id == "r:sidebar_set") {
+      /* -=S=- (editors, 12-18) The main editor's sidebar, natively (the row above). After the
+       * list has gone, so the popover is not presented over a menu being dismissed. */
+      dispatch_async(dispatch_get_main_queue(), ^{
+        bContext *C2 = door::context();
+        UIView *from = weak_source;
+        if (C2 == nullptr || from == nil) {
+          return;
+        }
+        const MainView mv2 = main_view(C2);
+        ARegion *region = mv2.area ? BKE_area_find_region_type(mv2.area, RGN_TYPE_WINDOW) :
+                                     nullptr;
+        const char *set = region ? area_sidebar_set_if_any(C2, mv2.win, mv2.area) : nullptr;
+        UIView *content = set ? (__bridge_transfer UIView *)panel_popover_view_in(
+                                    set, mv2.win, mv2.area, region) :
+                                nil;
+        if (content) {
+          present_sidebar_popover(content, from);
+        }
+      });
+      return;
+    }
     enqueue_edit(nullptr, [id](bContext *C2) { editors_pick(C2, id); });
   };
   SKMenuPopover *menu = [SKMenuPopover presentItems:items
@@ -8085,6 +8620,22 @@ static void multires_action_queue(const MultiresAction action)
   if (_g_mode_opts && _g_mode_opts.hidden != !view3d) {
     _g_mode_opts.hidden = !view3d;
   }
+  /* The mode's own controls of the paint group (Sculpt Mode: Hardness, Symmetry, Subdivision).
+   * -=S=- (interface, 12-11) Shown or hidden before the row is fitted: shown after it, Hardness
+   * widened the group 132 pt after its place was set, and the whole group (Radius and Strength
+   * with it) jumped 66 pt left at the next refresh, 0.1-0.15 s after every switch to Sculpt Mode
+   * (sculpt's 12-10 reading: a tap on Radius just after the switch landed on Strength). */
+  const ModePaintControls own = paint ? mode_paint_controls(_tools_mode) :
+                                        ModePaintControls{nullptr, false, false, false};
+  if (_hardness_field.hidden != !own.hardness) {
+    _hardness_field.hidden = !own.hardness;
+  }
+  if (!own.symmetry && !_symmetry_more.hidden) {
+    _symmetry_more.hidden = YES;
+  }
+  if (_subdivision_button.hidden != !own.subdivision) {
+    _subdivision_button.hidden = !own.subdivision;
+  }
   if (!_status_shown) {
     /* (Not while the groups are away for the text: the fit would unfold the mode's popovers
      * for a row it sees as empty.) */
@@ -8143,18 +8694,6 @@ static void multires_action_queue(const MultiresAction action)
         }
       }
     }
-  }
-  /* The mode's own controls of the paint group (Sculpt Mode: Hardness, Symmetry, Subdivision). */
-  const ModePaintControls own = paint ? mode_paint_controls(_tools_mode) :
-                                        ModePaintControls{nullptr, false, false, false};
-  if (_hardness_field.hidden != !own.hardness) {
-    _hardness_field.hidden = !own.hardness;
-  }
-  if (!own.symmetry && !_symmetry_more.hidden) {
-    _symmetry_more.hidden = YES;
-  }
-  if (_subdivision_button.hidden != !own.subdivision) {
-    _subdivision_button.hidden = !own.subdivision;
   }
   if (own.hardness && !(_hardness_field.isDragging || _hardness_field.isTypedEditing)) {
     const Binding b = hardness_binding(mv, _tools_mode);
@@ -8313,6 +8852,9 @@ static void multires_action_queue(const MultiresAction action)
   if (![self sk_drawerRoomUnchanged]) {
     [self sk_refreshDrawerRoom];
   }
+  /* -=S=- (editors, 12-18) The dot clear of the native controls as they stand now (a workspace
+   * switched moves the tool column without a change of the drawer's room). */
+  [self sk_keepDotClear];
   [self sk_refreshShelfWithContext:C];
   [self sk_publishChrome];
   if (mv.win) {
@@ -8333,11 +8875,9 @@ static void multires_action_queue(const MultiresAction action)
   }
   /* The active tool, highlighted; the column shows Object mode's tools there only. */
   std::string active_tool;
-  in_main_view(C, [&](const MainView &) {
-    if (bToolRef *tref = WM_toolsystem_ref_from_context(C)) {
-      active_tool = tref->idname;
-    }
-  });
+  if (bToolRef *tref = tool_view_ref(C)) { /* -=S=- (editors, 12-11) The tool view's. */
+    active_tool = tref->idname;
+  }
   Object *active_ob = main_active_object(C);
   const bool object_mode = !active_ob || active_ob->mode == OB_MODE_OBJECT;
   /* The redo capsule, while Blender would show its panel; named by the operator. */
@@ -8378,7 +8918,8 @@ static void multires_action_queue(const MultiresAction action)
   const std::string tools_mode_was = _tools_mode;
   const bool tools_read_was = _tools_read;
   [self sk_rebuildToolsWithContext:C activeTool:active_tool];
-  _tools_glass.hidden = !view3d || _tool_buttons.count == 0;
+  /* -=S=- (editors, 12-11) And for an Image Editor as the main editor (its tools). */
+  _tools_glass.hidden = !(view3d || tool_view_area(C) != nullptr) || _tool_buttons.count == 0;
   _tools_merge.hidden = _tools_glass.hidden; /* (editors, 12-05: with its Tools button.) */
   if (_tools_mode != tools_mode_was || _tools_read != tools_read_was) {
     /* (editors, 12-05) The new mode's column cut at its room in this same pass: the cut above
@@ -8421,7 +8962,8 @@ static void multires_action_queue(const MultiresAction action)
     column = column.superview;
   }
   popups_anchor_next(column.superview == _view ? column : source);
-  queue_operator("WM_OT_call_asset_shelf_popover", {{"name", quoted(name)}});
+  /* -=S=- (editors, 12-11) In the tool view: the Image Editor's brush shelf is its own. */
+  queue_operator("WM_OT_call_asset_shelf_popover", {{"name", quoted(name)}}, true, true);
 }
 
 - (void)sk_refreshShelfWithContext:(bContext *)C
@@ -9461,6 +10003,94 @@ void touch_layout_private::status_statistics_show()
   });
 }
 
+static std::string report_display_text(bContext *C, const char *message);
+
+/* -=S=- (editors, 12-15: "Fix them first") `screen.info_log_show` and `screen.userpref_show` in
+ * Touch (`screen_ops.cc`): the native Reports list and Preferences sheet, not Blender's windows. */
+bool touch_reports_show()
+{
+  if (U.interface_style.style != USER_INTERFACE_STYLE_TOUCH || !frame_active()) {
+    return false;
+  }
+  touch_layout_private::status_reports_show();
+  return true;
+}
+
+ScrArea *touch_drawer_editor_show(bContext *C, const char *ui_type)
+{
+  /* -=S=- (editors, 12-15: "Fix them first") `screen.drivers_editor_show` in Touch
+   * (`screen_ops.cc`): the editor in the drawer, as the Editors list's pick puts it there, not
+   * in one of Blender's temporary windows. */
+  if (C == nullptr || U.interface_style.style != USER_INTERFACE_STYLE_TOUCH || !frame_active()) {
+    return nullptr;
+  }
+  const MainView mv = main_view(C);
+  if (mv.screen == nullptr || mv.win == nullptr) {
+    return nullptr;
+  }
+  drawer_editor_set(C, mv, ui_type);
+  frame_drawer_set(true);
+  ScrArea *drawer = frame_drawer_area(mv.screen, nullptr);
+  return (drawer && editor_type_of(C, mv.screen, drawer) == ui_type) ? drawer : nullptr;
+}
+
+/* -=S=- (editors, 12-15) See ED_sharit_frame.hh. */
+static int g_left_out_own = 0;
+static bool g_left_out_bench = false;
+
+static bool left_out_now()
+{
+  return g_left_out_own == 0 && !g_left_out_bench &&
+         U.interface_style.style == USER_INTERFACE_STYLE_TOUCH && frame_active();
+}
+
+bool touch_left_out_now()
+{
+  return left_out_now();
+}
+
+bool touch_left_out_operator(const char *idname)
+{
+  if (idname == nullptr || !left_out_now()) {
+    return false;
+  }
+  for (const char *name : {"SCREEN_OT_area_close",
+                           "SCREEN_OT_area_split",
+                           "SCREEN_OT_area_dupli",
+                           "WM_OT_window_new",
+                           "WM_OT_window_new_main",
+                           "OUTLINER_OT_orphans_manage"})
+  {
+    if (STREQ(idname, name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void touch_left_out_own(const bool begin)
+{
+  g_left_out_own = std::max(0, g_left_out_own + (begin ? 1 : -1));
+}
+
+void touch_left_out_bench(const bool allow)
+{
+  g_left_out_bench = allow;
+}
+
+bool touch_preferences_show()
+{
+  /* (Read first, in any style: asked for once, it never waits for a later call.) */
+  const bool blender_window = preferences_blender_window_asked();
+  if (U.interface_style.style != USER_INTERFACE_STYLE_TOUCH || !frame_active()) {
+    return false;
+  }
+  if (blender_window) {
+    return false; /* (The sheet's own "open in Blender's Preferences".) */
+  }
+  return preferences_sheet_show_current();
+}
+
 void touch_layout_private::status_reports_show()
 {
   /* The error, if one waited, has been looked at; the recent reports show as a list. */
@@ -9475,7 +10105,8 @@ void touch_layout_private::status_reports_show()
           continue;
         }
         [rows addObject:@[
-          @(report_kind(report)), [NSString stringWithUTF8String:report.message] ?: @""
+          @(report_kind(report)),
+          [NSString stringWithUTF8String:report_display_text(C, report.message).c_str()] ?: @""
         ]];
         if (rows.count >= 30) {
           break;
@@ -9492,6 +10123,42 @@ static void status_job_cancel()
 {
   /* As the close button beside the progress bar in Blender's status bar. */
   enqueue_edit(nullptr, [](bContext *C) { ui::running_job_native_cancel(C); });
+}
+
+/** -=S=- (audio, 12-11, the master's decision): what Touch's report row and list show of a report.
+ * A "Python: Traceback ..." report (an add-on's button that failed) shows as one plain sentence
+ * with the add-on's name, no traceback and no path (`addon_utils._sharit_report_display`, which
+ * holds the wording); any other report as it is. The report itself stays Blender's: the Info log
+ * and Classic show it whole. Main thread; each new text is asked once. */
+static std::string report_display_text(bContext *C, const char *message)
+{
+  if (message == nullptr || !STRPREFIX(message, "Python: Traceback")) {
+    return message ? message : "";
+  }
+  static std::string asked, answer;
+  if (asked == message) {
+    return answer;
+  }
+  std::string hex;
+  hex.reserve(strlen(message) * 2);
+  static const char digits[] = "0123456789abcdef";
+  for (const char *c = message; *c; c++) {
+    hex += digits[(uchar(*c) >> 4) & 0xf];
+    hex += digits[uchar(*c) & 0xf];
+  }
+  const std::string expr = "addon_utils._sharit_report_display(bytes.fromhex('" + hex +
+                           "').decode('utf-8', 'replace'))";
+  const char *imports[] = {"addon_utils", nullptr};
+  char *value = nullptr;
+  asked = message;
+  answer = message;
+  if (BPY_run_string_as_string(C, imports, expr.c_str(), nullptr, &value) && value != nullptr) {
+    answer = value;
+  }
+  if (value != nullptr) {
+    MEM_delete(value);
+  }
+  return answer;
 }
 
 static void status_feed(bContext *C)
@@ -9519,12 +10186,12 @@ static void status_feed(bContext *C)
       {
         g_error_seen = report;
         g_error_seen_text = report->message;
-        g_error_text = report->message;
+        g_error_text = report_display_text(C, report->message);
         g_error_unread = true;
       }
       if (report && report->message && rti && rti->widthfac != 0.0f) {
         /* News: as long as Blender's own banner would show it. */
-        report_text = report->message;
+        report_text = report_display_text(C, report->message);
         kind = report_kind(*report);
       }
       else if (g_error_unread) {
@@ -9713,6 +10380,34 @@ static void light_canvas_tick(bContext *C)
   });
 }
 
+/** -=S=- (interface, 12-13, "Fix them first" B1) Blender's splash, open when Touch comes on: a
+ * launch whose preferences were saved in Desktop style opens it before the Startup Interface
+ * (Touch) applies, and a style changed to Touch without a restart leaves it up. It closes with
+ * the rest of Blender's look (the close of its own buttons, `wm_block_splash_close`) and Touch's
+ * native welcome sheet takes its place (#splash_native): the same choices, no Blender splash in
+ * Touch. Only when Touch comes on: a Desktop launch keeps Desktop's own splash. */
+static void close_blender_splash(bContext *C)
+{
+  wmWindowManager *wm = CTX_wm_manager(C);
+  wmWindow *win = wm ? wm->windows.first() : nullptr;
+  bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+  if (screen == nullptr) {
+    return;
+  }
+  for (ARegion &region : screen->regionbase) {
+    for (ui::Block &block : region.runtime->uiblocks) {
+      if (block.name == "splash") {
+        trace("touch layout: Blender's splash closed (the style changed to Touch)");
+        /* (Between events the context may name no window: the main one, through the door.) */
+        const door::Scope scope(C, door::Where::window());
+        ui::popup_block_close(C, win, &block);
+        splash_native(C);
+        return;
+      }
+    }
+  }
+}
+
 /** Whether a paint, sculpt or Grease Pencil stroke runs now: its modal operator in a window's
  * handlers, started by the Pencil or a finger alike (Blender's `paint_stroke` operators). */
 static bool stroke_running(bContext *C)
@@ -9870,6 +10565,7 @@ void touch_layout_tick(bContext *C)
         g_layout = [[SHTouchLayout alloc] init];
         [g_layout buildInView:container];
         trace("touch layout: shown");
+        close_blender_splash(C2);
       }
     }
     else if (!want && g_layout != nil) {

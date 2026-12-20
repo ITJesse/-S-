@@ -2600,6 +2600,7 @@ static int wm_ghost_touch_region_flags(GHOST_IWindow *ghost_window, int32_t x, i
  * barrel says Ignore (`GHOST_WindowIOS.mm`). */
 extern "C" bool GHOST_iosPieSystemActive();
 extern "C" bool GHOST_iosPencilSettingIgnored(int gesture);
+extern "C" bool GHOST_iosSqueezeButtonHeld();
 extern "C" void GHOST_iosFingerAnswerFingersWork(bool on);
 extern "C" void GHOST_iosPencilModeSet(bool on);
 
@@ -2655,6 +2656,22 @@ int WM_ios_gizmo_finger_reach_px(const wmWindow *win)
   return int(22.0f * GHOST_iosPixelsPerPoint(win->runtime->ghostwin) + 0.5f);
 }
 
+/** -=S=- (gp-input, 12-10): the Pencil's touch-down is asked where it lands only in Grease
+ * Pencil's Draw Mode (ink at touch-down, `GHOST_PencilIOS.h`: the table's
+ * `pencil_down_view3d_paint`); in every other mode it stays the mouse, as before. */
+static bool wm_ios_pencil_down_asks(GHOST_IWindow *ghost_window)
+{
+  wmWindow *win = ghost_window ? static_cast<wmWindow *>(ghost_window->getUserData()) : nullptr;
+  if (win == nullptr) {
+    return false;
+  }
+  const Scene *scene = WM_window_get_active_scene(win);
+  ViewLayer *view_layer = WM_window_get_active_view_layer(win);
+  BKE_view_layer_synced_ensure(*G_MAIN, scene, view_layer);
+  const Object *ob = BKE_view_layer_active_object_get(view_layer);
+  return ob != nullptr && ob->mode == OB_MODE_PAINT_GREASE_PENCIL;
+}
+
 /**
  * SHARiT's input table (F4): what a gesture at a GHOST position becomes. The window's gesture
  * handlers ask here; the answer comes from the one table in `wm_ios_input_table.cc`.
@@ -2681,18 +2698,33 @@ static int wm_ghost_ios_input_action(GHOST_IWindow *ghost_window,
             (tool == 2)                   ? WM_IOS_INPUT_TOOL_POINT :
                                             WM_IOS_INPUT_TOOL_VALUE;
   }
-  /* The Apple Pencil is never asked where it is: it is the mouse everywhere. */
-  if (state == WM_IOS_INPUT_IDLE && pointer == GHOST_kIOSPointerFinger &&
+  /* The Apple Pencil is never asked where it is: it is the mouse everywhere. -=S=- (gp-input,
+   * 12-10): except where it touches down in Grease Pencil's Draw Mode (ink at touch-down). */
+  if (state == WM_IOS_INPUT_IDLE &&
+      (pointer == GHOST_kIOSPointerFinger ||
+       (gesture == GHOST_kIOSGestureTouchDown && wm_ios_pencil_down_asks(ghost_window))) &&
       WM_ios_input_gesture_asks_region(gesture))
   {
     kind = wm_ios_touch_region_kind(ghost_window, x, y, &state);
   }
+  /* -=S=- (12-16): the Pencil's squeeze holds the middle or right button: its touches only
+   * move the cursor (`pencil_*_squeeze_button`), where no tool or menu asks first. */
+  if (state == WM_IOS_INPUT_IDLE && pointer == GHOST_kIOSPointerPencil &&
+      GHOST_iosSqueezeButtonHeld())
+  {
+    state = WM_IOS_INPUT_SQUEEZE_BUTTON;
+  }
   /* The Pencil's barrel: its rows ask whether the pie system is on and what iPadOS's own
-   * setting for the gesture says. */
+   * setting for the gesture says; the squeeze's, which modifiers are held (Shift: the middle
+   * button, Ctrl: the right). */
   bool pie_on = false, setting_ignore = false;
+  int modifier = 0;
   if (ELEM(gesture, GHOST_kIOSGestureBarrelDoubleTap, GHOST_kIOSGestureBarrelSqueeze)) {
     pie_on = GHOST_iosPieSystemActive();
     setting_ignore = GHOST_iosPencilSettingIgnored(gesture);
+    if (win && win->runtime && win->runtime->eventstate) {
+      modifier = int(win->runtime->eventstate->modifier);
+    }
   }
   /* Two fingers: what runs modally (a transform navigates with Alt; Fly and Walk take none). */
   const int running = ELEM(gesture, GHOST_kIOSGestureTwoFingerDrag, GHOST_kIOSGesturePinch) ?
@@ -2714,7 +2746,8 @@ static int wm_ghost_ios_input_action(GHOST_IWindow *ghost_window,
                                          running,
                                          pencil_seen,
                                          fingers,
-                                         &fingers_row);
+                                         &fingers_row,
+                                         modifier);
   if (pointer == GHOST_kIOSPointerFinger) {
     /* Only an answer from a row for working with fingers (a stroke, a box, a handle's drag): a
      * slider's or a node's left drag is the same in both modes. */

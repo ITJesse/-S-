@@ -16,6 +16,7 @@ reference to it reads nil."""
 
 import time
 
+import prefs_steps as prefs
 import test_input_table as table
 import test_pie as pie
 
@@ -73,6 +74,21 @@ def _preferences_buttons(b, kind=None):
             for but in blk.get("buttons", []) if kind is None or but.get("type") == kind]
 
 
+def _preferences_as_read(b):
+    """For a failure's message (-=S=-, editors, 12-16): the section Preferences opens at, every
+    window's areas and regions with their sizes, and Blender's blocks in a Preferences area."""
+    try:
+        state = b.py(
+            "result = {'section': bpy.context.preferences.active_section, 'windows': ["
+            "[(a.type, a.width, a.height, [(r.type, r.width, r.height) for r in a.regions]) "
+            "for a in w.screen.areas] for w in bpy.context.window_manager.windows]}")
+        blocks = [(blk.get("region"), blk.get("name"), blk.get("panel"), len(blk.get("buttons", [])))
+                  for blk in b.blender_ui() if blk.get("area") == "PREFERENCES"]
+        return "section %r, windows %r, blocks %r" % (state["section"], state["windows"], blocks)
+    except Exception as e:  # noqa: BLE001 (a message: what could not be read is said too)
+        return "not read: %s" % e
+
+
 def _fresh(b, style):
     b.quit()
     b.launch(env={"MallocScribble": "1"})
@@ -83,7 +99,8 @@ def _open_and_close_preferences(b):
     """Preferences opened (its own window), then closed as its window's close does; a weak
     reference to its iPad window kept in the app. Returns how many windows Blender had open."""
     before = set(_windows(b))
-    b.py("bpy.ops.screen.userpref_show()\nresult = 1")
+    # (-=S=- editors, 12-15: Touch shows its sheet for this operator; the window is asked for.)
+    b.py(prefs.BLENDER_WINDOW + "bpy.ops.screen.userpref_show()\nresult = 1")
     b.wait_until(lambda: b.py("result = len(bpy.context.window_manager.windows)") == 2,
                  what="Preferences in a window of its own")
     time.sleep(1.0)
@@ -183,7 +200,9 @@ def test_a_flick_in_preferences_then_closing_it_while_the_list_coasts(b):
         new = [w for w in _windows(b) if w not in before]
         assert len(new) == 1, "Preferences' iPad window: %r" % (new,)
         buttons = _preferences_buttons(b)
-        assert buttons, "no button of Preferences' own"
+        # -=S=- (editors, 12-16, with the master's yes) The message says what the bench reads at
+        # that moment: this fails only in sequence on bench copy 4, and nothing was known of why.
+        assert buttons, "no button of Preferences' own; %s" % _preferences_as_read(b)
         x = min(f["f"][0] for f in buttons) + 10.0
         ys = [f["f"][1] for f in buttons]
         top, bottom = min(ys), max(ys)

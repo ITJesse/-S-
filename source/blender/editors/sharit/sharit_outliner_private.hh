@@ -163,6 +163,10 @@ TreeElement *row_element(bContext *C, SpaceOutliner *so, const std::vector<ElemK
 - (void)sk_column:(NSInteger)index slot:(int)slot pushed:(BOOL)pushed;
 - (void)sk_column:(NSInteger)index slot:(int)slot pushed:(BOOL)pushed mods:(SKModifierFlags)mods;
 @property(nonatomic) int rightColumns;
+/** -=S=- (editors, 12-15, issue 11) The scene and view layer the rows are of ("scene/layer"), and
+ * the list back at its left edge (another view layer or display mode: another list). */
+@property(nonatomic, copy) NSString *shownViewLayer;
+- (void)sk_scrollToLeftEdge;
 @end
 
 /** \} */

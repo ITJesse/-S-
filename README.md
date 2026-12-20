@@ -15,6 +15,7 @@
   <a href="doc/ipad/DIFFERENCES.md"><b>What's different from Blender</b></a> ·
   <a href="doc/ipad/guide/README.md"><b>The -=S=- guide</b></a> ·
   <a href="https://github.com/arshlevon/-S-/issues"><b>Report a bug</b></a> ·
+  <a href="https://discord.gg/c8CR9DxADM"><b>Join the Discord</b></a> ·
   <a href="doc/ipad/BUILDING.md">Build from source</a> ·
   <a href="https://buy.stripe.com/28E4gz2j55w1cJS1kn8k800">Buy Me Coffee</a>
 </p>
@@ -35,8 +36,9 @@ the iPad with Metal. It keeps Blender's own tools and file format (`.blend` file
 between your iPad and Blender on a computer) and adds a **Touch** interface made for fingers and
 the Apple Pencil:
 
-- **Fingers navigate, the Pencil works**: one finger orbits, two fingers pan and pinch to zoom; the
-  Pencil selects, draws, sculpts and runs the active tool.
+- **Touch mode and Pencil mode**: in Touch mode (the default) one finger selects, models,
+  sculpts and draws, and two fingers pan and pinch to zoom; in Pencil mode the Pencil does the
+  work and one finger orbits.
 - **Native iPadOS controls** for Blender's panels, menus, headers and tool settings.
 - **A bar for every running tool** (Move, Bevel, Loop Cut and the rest), with Confirm and Cancel
   always on it.
@@ -63,29 +65,37 @@ This is an early public beta. Expect rough edges: some editors are only partly c
 and it can crash. **Save often**, and please [report what you find](https://github.com/arshlevon/-S-/issues/new):
 your iPad model, iPadOS version, what you did, and what happened.
 
-The current release is **beta 1.04**, as `S-beta-1.04.ipa` to sideload. It isn't on TestFlight
-while TestFlight is down (see the note at the top). What's new in it is in the
-[release notes](https://github.com/arshlevon/-S-/releases/tag/beta-1.04).
+Come talk to other testers on the **[-=S=- Discord](https://discord.gg/c8CR9DxADM)**: new builds
+are announced there, and it has channels for bug reports, ideas, add-ons and help.
 
-**New in this beta:** pull-down menus open with a tap again, a Startup Interface preference that
-starts the app in Touch or in Desktop, Touch and Pencil modes, an axis puck while you move, rotate
-or scale, and Grease Pencil drawing about 4 times faster in Material Preview on a plain world.
+The current release is **beta 1.05** (build 9), as `S-beta-1.05.ipa` to sideload. It isn't on
+TestFlight while TestFlight is down (see the note at the top). What's new in it is in the
+[release notes](https://github.com/arshlevon/-S-/releases/tag/beta-1.05), and what to try first is
+in **[What to test in beta 1.05](doc/ipad/WHAT_TO_TEST.md)**. Every change, with the new ones
+highlighted, is in **[the -=S=- guide](doc/ipad/guide/README.md)**.
+
+**New in this beta:** in the Touch style nothing Blender-drawn shows anymore: sidebars, popovers
+and Rename are native, and what can't be shown natively yet is left out of Touch (it is still in
+the Desktop style). Headers fold to their icons, then scroll, instead of overlapping. Pictures and
+videos can come from Photos, with a wait card while they load. Renders show in the main editor.
+Trackball orbit works by finger and by stick, and on the Apple Pencil Pro, Shift or Ctrl with a
+squeeze is Blender's middle or right button. Plus fixes from testers' reports.
 
 **Add-ons work.** Install them from Preferences > Get Extensions or from a `.zip`:
 see **[Add-ons and extensions](doc/ipad/ADDONS.md)**.
 
 Known issues:
 
-- An add-on's panels show as native controls where -=S=- can read them whole; the others still
-  look like Blender inside Touch.
+- An add-on's panels show as native controls where -=S=- can read them whole; the others show
+  as Blender draws them when you ask for them.
+- A few of Blender's panels and commands that Touch can't show natively yet are left out of Touch
+  (the Desktop style has them). The guide lists them.
 - Add-ons with compiled code for desktop systems, or that start another program, cannot run on
   iPadOS.
-- Cycles' OpenImageDenoise denoising isn't in the TestFlight build yet.
+- Cycles' OpenImageDenoise denoising isn't in the packaged app yet.
 - A mouse or trackpad clicks and drags as a finger does; right and middle buttons and scrolling
-  come later.
+  come after beta 1.05.
 - Xbox, PlayStation and other controllers are supported but not yet tested on every model.
-- In the node editors, a tap on a control inside a node opens the node's settings panel, where you
-  change it; a tap straight on the control comes later.
 
 ## Install
 
@@ -96,7 +106,7 @@ TestFlight is fixed. Until then, sideload or build from source.
 app, then open **[https://testflight.apple.com/join/xrTsUMHr](https://testflight.apple.com/join/xrTsUMHr)** and tap **Accept** and **Install**. No computer and no
 Developer Mode are needed, and new builds arrive through TestFlight.
 
-**Sideloading (works now).** Download `S-beta-1.04.ipa` from the
+**Sideloading (works now).** Download `S-beta-1.05.ipa` from the
 [latest release](https://github.com/arshlevon/-S-/releases/latest) and sideload it with your own
 Apple ID, using **AltStore**, **SideStore** or **Sideloadly**.
 

@@ -517,7 +517,22 @@ class TimelineDrawer final : public canvas::ContentDrawer {
     /* A step of 1, 2 or 5 times a power of ten frames, at least 70 px apart; for seconds, whole
      * seconds and their usual multiples (a timecode is wider: 110 px), frames below a second. */
     float step = 1.0f;
-    const float gap_px = seconds ? 110.0f : 70.0f;
+    float gap_px = seconds ? 110.0f : 70.0f;
+    /* -=S=- (editors, 12-18; usd's picture, "00:00+0200:00+03") At least the widest label of the
+     * view and a gap: at Touch's scale a timecode is about 121 px, wider than 110, and where a
+     * frame was between the two the labels stood on every frame and ran into one another. */
+    {
+      const uiStyle *style = ui::style_get();
+      const int text_px = std::max(8, int(std::round(float(style->widget.points) * UI_SCALE_FAC)));
+      int widest = 0;
+      for (const float f : {v2d.cur.xmin, v2d.cur.xmax}) {
+        int2 size(0, 0);
+        if (node::text_texture(label_of(std::abs(f) + 0.5f), text_px, false, size) != nullptr) {
+          widest = std::max(widest, size.x);
+        }
+      }
+      gap_px = std::max(gap_px, float(widest) + 8.0f * UI_SCALE_FAC);
+    }
     bool stepped = false;
     if (seconds) {
       const float fps = float(scene->frames_per_second());
@@ -543,7 +558,7 @@ class TimelineDrawer final : public canvas::ContentDrawer {
       const float choices[3] = {base, base * 2.0f, base * 5.0f};
       bool found = false;
       for (const float c : choices) {
-        if (c / frames_per_px >= 70.0f) {
+        if (c / frames_per_px >= gap_px) {
           step = c;
           found = true;
           break;
@@ -794,7 +809,12 @@ bool seq_preview_native(const bContext *C, const ARegion *region)
 
 bool seq_preview_draw(const bContext *C, ARegion *region)
 {
-  return canvas::region_draw(*C, *region, true, make_preview_client);
+  const bool drawn = canvas::region_draw(*C, *region, true, make_preview_client);
+  if (drawn && C && region) {
+    /* -=S=- (editors, 12-13: "Fix them first", A1) Its tools over it (`sharit_image_tools.mm`). */
+    seq_preview_tools_update(*C, *region);
+  }
+  return drawn;
 }
 
 }  // namespace blender::ed::sharit

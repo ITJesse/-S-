@@ -68,6 +68,10 @@ enum eWM_IOSInputState {
   WM_IOS_INPUT_TOOL_VALUE,
   /** Such a tool that takes the pointer's place as a choice of its own (Loop Cut's ring). */
   WM_IOS_INPUT_TOOL_POINT,
+  /** -=S=- (12-16) The Pencil's squeeze holds Blender's middle or right button (Shift or Ctrl
+   * and the squeeze): the Pencil's own touches only move the cursor. Read for the Pencil only,
+   * where nothing above runs. */
+  WM_IOS_INPUT_SQUEEZE_BUTTON,
 
   WM_IOS_INPUT_STATE_ANY = -1,
 };
@@ -96,6 +100,8 @@ enum eWM_IOSRunning {
  * force as `wm_window.cc` works it out, fixed when the gesture begins); false: Apple Pencil's
  * way, today's rows. Read by a finger's rows only; the Pencil's never depend on it.
  * \a r_fingers_row: set to whether the answer came from a row for working with fingers.
+ * \a modifier: the #wmEventModifierFlag held (a keyboard's, the puck's, a controller's), read by
+ * the squeeze's rows only (-=S=- 12-16: Shift is the middle button, Ctrl the right).
  */
 int WM_ios_input_action(int pointer,
                         int gesture,
@@ -107,7 +113,8 @@ int WM_ios_input_action(int pointer,
                         int running = WM_IOS_RUNNING_NONE,
                         bool pencil_seen = false,
                         bool fingers = false,
-                        bool *r_fingers_row = nullptr);
+                        bool *r_fingers_row = nullptr,
+                        int modifier = 0);
 
 /** -=S=- (editors, 12-09; decision 44) One finger works (Preferences > Input > Work with, the way
  * in force in the Touch interface). */

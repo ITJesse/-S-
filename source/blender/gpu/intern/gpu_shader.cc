@@ -257,11 +257,13 @@ std::string GPU_shader_preprocess_source(StringRefNull original,
   return processed_str;
 };
 
-gpu::Shader *GPU_shader_create_from_info_python(const GPUShaderCreateInfo *_info)
+/* -=S=- (sculpt, 12-09): a pure split of #GPU_shader_create_from_info_python, which calls this
+ * and compiles, exactly as it did: the sources and switches a Python-style create info needs
+ * before it compiles, set in `info` itself (once an info). Split out so that the same info can
+ * be handed to #GPU_shader_async_compilation (#GPU_shader_create_info_python_prepare). */
+static void python_info_prepare(gpu::shader::ShaderCreateInfo &info)
 {
   using namespace blender::gpu::shader;
-  ShaderCreateInfo info = *const_cast<ShaderCreateInfo *>(
-      reinterpret_cast<const ShaderCreateInfo *>(_info));
 
   const bool is_compute = !info.compute_source_generated.empty();
 
@@ -315,8 +317,22 @@ gpu::Shader *GPU_shader_create_from_info_python(const GPUShaderCreateInfo *_info
                                    preprocess_source(info.fragment_source_generated)});
   }
 
+}
+
+gpu::Shader *GPU_shader_create_from_info_python(const GPUShaderCreateInfo *_info)
+{
+  using namespace blender::gpu::shader;
+  ShaderCreateInfo info = *const_cast<ShaderCreateInfo *>(
+      reinterpret_cast<const ShaderCreateInfo *>(_info));
+  python_info_prepare(info);
+
   gpu::Shader *result = GPUBackend::get()->get_compiler()->compile(info, false);
   return result;
+}
+
+void GPU_shader_create_info_python_prepare(GPUShaderCreateInfo *_info)
+{
+  python_info_prepare(*reinterpret_cast<gpu::shader::ShaderCreateInfo *>(_info));
 }
 
 AsyncCompilationHandle GPU_shader_async_compilation(const GPUShaderCreateInfo *info,

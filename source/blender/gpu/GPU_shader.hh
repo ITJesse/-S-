@@ -62,6 +62,13 @@ gpu::Shader *GPU_shader_create_from_info(const GPUShaderCreateInfo *_info);
 gpu::Shader *GPU_shader_create_from_info_python(const GPUShaderCreateInfo *_info);
 
 /**
+ * -=S=-: what #GPU_shader_create_from_info_python does to its copy before it compiles, done to
+ * `_info` itself, once: such an info can then go to #GPU_shader_async_compilation and compile off
+ * the main thread (the brush cursor's gradient). `_info` must stay valid as that function says.
+ */
+void GPU_shader_create_info_python_prepare(GPUShaderCreateInfo *_info);
+
+/**
  * Create a shader using a named #GPUShaderCreateInfo registered at startup.
  * These are declared inside `*_info.hh` files using the `GPU_SHADER_CREATE_INFO()` macro.
  * They are also expected to have been flagged using `do_static_compilation`.

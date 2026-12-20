@@ -433,12 +433,21 @@ tLayer *grease_pencil_layer_cache_add(Instance *inst,
   }
 
   /* Geometry pass */
-  {
-    if (tgp_layer->geom_ps == nullptr) {
-      tgp_layer->geom_ps = std::make_unique<PassSimple>("GPencil Layer");
+  /* -=S=- (`gp_kept_canvas`): the stroke's own pass gets the same state and bindings. */
+  tgp_layer->sharit_stroke_ps = nullptr;
+  if (inst->sharit_kept_next_layer_) {
+    inst->sharit_kept_next_layer_ = false;
+    tgp_layer->sharit_stroke_ps = std::make_unique<PassSimple>("GPencil Stroke (-=S=-)");
+    tgp_layer->sharit_stroke_ps->init();
+  }
+  if (tgp_layer->geom_ps == nullptr) {
+    tgp_layer->geom_ps = std::make_unique<PassSimple>("GPencil Layer");
+  }
+  for (PassSimple *pass_ptr : {tgp_layer->geom_ps.get(), tgp_layer->sharit_stroke_ps.get()}) {
+    if (pass_ptr == nullptr) {
+      continue;
     }
-
-    PassSimple &pass = *tgp_layer->geom_ps;
+    PassSimple &pass = *pass_ptr;
 
     gpu::Texture **depth_tex = (is_in_front) ? &inst->dummy_depth : &inst->scene_depth_tx;
     gpu::Texture **mask_tex = (is_masked) ? &inst->mask_tx : &inst->dummy_tx;
@@ -471,6 +480,22 @@ tLayer *grease_pencil_layer_cache_add(Instance *inst,
 
     pass.push_constant("gp_layer_opacity", layer_alpha);
     pass.state_stencil(0xFF, 0xFF, 0xFF);
+
+    if (pass_ptr == tgp_layer->geom_ps.get() && inst->sharit_kept_ob_ == tgp_ob) {
+      /* -=S=-: what this pass's draws read, for the kept frame-buffer's key. */
+      Vector<uint64_t> &key = inst->sharit_kept_key_;
+      kept_key_add(key, tgp_layer->layer_id);
+      kept_key_add(key, onion_id);
+      kept_key_add(key, uint64_t(state));
+      kept_key_add(key, is_in_front);
+      kept_key_add(key, is_masked);
+      kept_key_add(key, tgp_ob->is_drawmode3d);
+      kept_key_add(key, vert_col_opacity);
+      kept_key_add(key, gpl_color);
+      kept_key_add(key, layer_alpha);
+      kept_key_add(key, layer_opacity);
+      kept_key_add(key, int(layer.blend_mode));
+    }
   }
 
   return tgp_layer;

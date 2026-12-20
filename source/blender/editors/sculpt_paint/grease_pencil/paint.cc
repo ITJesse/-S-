@@ -28,6 +28,7 @@
 #include "BLI_rand.hh"
 #include "BLI_rect.hh"
 #include "BLI_time.hh"
+#include "BKE_sharit_gp_timing.hh" /* -=S=-: the gp scoreboard. */
 
 #include "DEG_depsgraph_query.hh"
 
@@ -51,12 +52,24 @@
 #include "WM_types.hh"
 
 #include "grease_pencil_intern.hh"
+#include "sharit_gp_live_paint.hh" /* -=S=- */
+#include "sharit_gp_predicted_tip.hh" /* -=S=- */
+#include "sharit_gp_stroke.hh"      /* -=S=- */
 
 #ifdef WITH_APPLE_CROSSPLATFORM
 /* -=S=-: the latency measurement's step (the Pencil's sample is in the stroke from here on;
  * `GHOST_SystemIOS.mm`, as a sculpt dab's in `draw_pbvh.cc`). Nothing unless it is measuring. */
 extern "C" void GHOST_iosLatencyStep();
+/* -=S=- live ink (gp-wetink, `sharit_gp_live_ink.hh`): Blender's stroke begin, its tip at each
+ * step, its end. Nothing while `gp_live_ink` is off. */
+#  include "../../grease_pencil/intern/sharit_gp_live_ink.hh"
 #endif
+
+namespace blender::draw {
+/* -=S=- (`gp_reuse_build`, `draw/intern/sharit_grease_pencil_stroke.hh`). */
+void DRW_grease_pencil_stroke_cache_begin(GreasePencil &grease_pencil_orig,
+                                          const bke::greasepencil::Drawing &drawing);
+}  // namespace blender::draw
 
 #include <numeric>
 #include <optional>
@@ -247,9 +260,18 @@ class PaintOperation : public GreasePencilStrokeOperation {
   double start_time_;
   /** Current delta time from #start_time_, updated after each extension sample. */
   double delta_time_;
+  /** -=S=- (`gp_test_fixed_clock`): tests' fixed clock and seed. */
+  sharit::TestClock sharit_clock_;
 
   /** Set to true when the paint operation is used to draw fill guides. */
   bool do_fill_guides_;
+
+  /** -=S=- (`gp_live_stroke`): the stroke growing in a geometry of its own. */
+  sharit::LiveStroke sharit_live_;
+  /** -=S=- (`gp_sync_bounds`): the drawing's bounds kept valid while the stroke grows. */
+  sharit::SyncBounds sync_bounds_;
+  /** -=S=-: the stroke's points after a step (the drawing's last curve, or its first). */
+  void sharit_sync_bounds_step();
 
   friend struct PaintOperationExecutor;
 
@@ -913,7 +935,8 @@ struct PaintOperationExecutor {
       point_attributes_to_skip.add("vertex_color");
     }
 
-    const double new_delta_time = BLI_time_now_seconds() - self.start_time_;
+    const double new_delta_time = self.sharit_clock_.next(BLI_time_now_seconds()) -
+                                  self.start_time_; /* -=S=- */
     bke::SpanAttributeWriter<float> delta_times = attributes.convert_or_add_for_write_span<float>(
         "delta_time", bke::AttrDomain::Point);
     linear_interpolation<float>(
@@ -1186,6 +1209,8 @@ void PaintOperation::toggle_fill_guides_brush_off(const bContext &C)
 
 void PaintOperation::on_stroke_begin(const bContext &C, const InputSample &start_sample)
 {
+  sharit_gp_predicted_tip_sample(start_sample.pressure); /* -=S=- */
+  SHARIT_GP_TIME("stroke.begin"); /* -=S=- */
   Depsgraph *depsgraph = CTX_data_depsgraph_pointer(&C);
   ARegion *region = CTX_wm_region(&C);
   View3D *view3d = CTX_wm_view3d(&C);
@@ -1232,7 +1257,10 @@ void PaintOperation::on_stroke_begin(const bContext &C, const InputSample &start
     texture_space_ = texture_space_ * layer.to_object_space(*object_);
   }
 
-  rng_ = RandomNumberGenerator::from_random_seed();
+  /* -=S=- (`gp_test_fixed_clock`, tests only): a fixed seed and clock. */
+  sharit_clock_.begin();
+  rng_ = sharit_clock_.fixed ? RandomNumberGenerator(0) :
+                               RandomNumberGenerator::from_random_seed();
   if ((settings->flag & GP_BRUSH_GROUP_RANDOM) != 0) {
     /* Since we want stroke properties to randomize around set values, it's easier for us to have a
      * signed value in range (-1,1) in calculations downstream. */
@@ -1264,30 +1292,87 @@ void PaintOperation::on_stroke_begin(const bContext &C, const InputSample &start
   grease_pencil->runtime->drawing_stroke_drawing = drawing_;
   grease_pencil->runtime->drawing_stroke_on_back = (scene_->toolsettings->gpencil_flags &
                                                     GP_TOOL_FLAG_PAINT_ONBACK) != 0;
+  /* -=S=- (`gp_reuse_build`): the drawing as it is before the stroke changes it. */
+  draw::DRW_grease_pencil_stroke_cache_begin(*grease_pencil, *drawing_);
 
   /* Initialize the start time to the current time. */
-  start_time_ = BLI_time_now_seconds();
+  start_time_ = sharit_clock_.start(BLI_time_now_seconds()); /* -=S=- */
   /* Delta time starts at 0. */
   delta_time_ = 0.0f;
 
+  /* -=S=- (`gp_sync_bounds`): the drawing's bounds before the stroke. */
+  sharit::sync_bounds_begin(sync_bounds_, drawing_->strokes());
+  /* -=S=- (`gp_live_stroke`): the stroke may grow in a geometry of its own (then `drawing_` is
+   * that, until the lift). */
+  const bool live = sharit::live_stroke_begin(sharit_live_,
+                                              C,
+                                              *scene_,
+                                              *object_,
+                                              *eval_object,
+                                              *grease_pencil,
+                                              layer,
+                                              grease_pencil->runtime->drawing_stroke_on_back,
+                                              use_fill,
+                                              do_fill_guides_,
+                                              drawing_);
+
   PaintOperationExecutor executor{*scene_};
   executor.process_start_sample(*this, C, start_sample, material_index, use_stroke, use_fill);
+  if (!live) {
+    this->sharit_sync_bounds_step(); /* -=S=- */
+  }
 
+  /* -=S=-: live too (the start may have added the frame's drawing). */
   DEG_id_tag_update(&grease_pencil->id, ID_RECALC_GEOMETRY);
   WM_event_add_notifier(&C, NC_GEOM | ND_DATA, grease_pencil);
+#ifdef WITH_APPLE_CROSSPLATFORM
+  ed::greasepencil::sharit_gp_live_ink_stroke_begin(C); /* -=S=- */
+#endif
+}
+
+void PaintOperation::sharit_sync_bounds_step()
+{
+  const bool on_back = (scene_->toolsettings->gpencil_flags & GP_TOOL_FLAG_PAINT_ONBACK) != 0;
+  bke::CurvesGeometry &curves = drawing_->strokes_for_write();
+  const int active_curve = on_back ? curves.curves_range().first() :
+                                     curves.curves_range().last();
+  sharit::sync_bounds_step(sync_bounds_, curves, curves.points_by_curve()[active_curve]);
 }
 
 void PaintOperation::on_stroke_extended(const bContext &C, const InputSample &extension_sample)
 {
+  sharit_gp_predicted_tip_sample(extension_sample.pressure); /* -=S=- */
+  SHARIT_GP_TIME("stroke.extended"); /* -=S=- */
   GreasePencil *grease_pencil = id_cast<GreasePencil *>(object_->data);
 
   PaintOperationExecutor executor{*scene_};
   executor.execute(*this, C, extension_sample);
+  /* -=S=- (`gp_live_stroke`): live, only the stroke changed; the object is evaluated again only
+   * once the stroke is in the drawing. */
+  const bool live = sharit::live_stroke_step(sharit_live_, *grease_pencil, drawing_);
+  if (!live) {
+    this->sharit_sync_bounds_step(); /* -=S=- */
+  }
 #ifdef WITH_APPLE_CROSSPLATFORM
   GHOST_iosLatencyStep();
+  {
+    /* -=S=- live ink: its anchor, the newest point of the stroke as Blender draws it (the ink
+     * refuses "Draw on Back", so the stroke is the drawing's last curve). */
+    const bke::CurvesGeometry &curves = drawing_->strokes();
+    if (!curves.is_empty()) {
+      const int last = curves.points_by_curve()[curves.curves_range().last()].last();
+      ed::greasepencil::sharit_gp_live_ink_step(C,
+                                                curves.positions()[last],
+                                                drawing_->radii()[last],
+                                                drawing_->opacities()[last],
+                                                placement_.to_world_space());
+    }
+  }
 #endif
 
-  DEG_id_tag_update(&grease_pencil->id, ID_RECALC_GEOMETRY);
+  if (!live) {
+    DEG_id_tag_update(&grease_pencil->id, ID_RECALC_GEOMETRY);
+  }
   WM_event_add_notifier(&C, NC_GEOM | ND_DATA, grease_pencil);
 }
 
@@ -1720,10 +1805,16 @@ static void convert_stroke_type(bke::greasepencil::Drawing &drawing,
 
 void PaintOperation::on_stroke_done(const bContext &C)
 {
+  SHARIT_GP_TIME("stroke.done"); /* -=S=- */
+#ifdef WITH_APPLE_CROSSPLATFORM
+  ed::greasepencil::sharit_gp_live_ink_stroke_done(); /* -=S=- */
+#endif
   using namespace blender::bke;
   RegionView3D *rv3d = CTX_wm_region_view3d(&C);
   const ARegion *region = CTX_wm_region(&C);
   GreasePencil &grease_pencil = *id_cast<GreasePencil *>(object_->data);
+  /* -=S=- (`gp_live_stroke`): the stroke goes into the drawing; from here on Blender's path. */
+  sharit::live_stroke_end(sharit_live_, grease_pencil, drawing_);
 
   Paint *paint = &scene_->toolsettings->gp_paint->paint;
   Brush *brush = BKE_paint_brush(paint);

@@ -28,6 +28,9 @@
 #include "mtl_context.hh"
 #include "mtl_debug.hh"
 #include "mtl_framebuffer.hh"
+#include "mtl_sharit_commit_seq.hh" /* -=S=- gp-present. */
+
+#include "BLI_sharit_switch.hh" /* -=S=- gp-present. */
 
 #include <fstream>
 #include <mutex>
@@ -168,6 +171,16 @@ bool MTLCommandBufferManager::submit(bool wait)
 
   id<MTLCommandBuffer> cmd_buffer_ref = active_command_buffer_;
   [cmd_buffer_ref retain];
+
+  /* -=S=- gp-present (12-10), `gp_storagebuf_wait` (on by default): while on, numbered, with a
+   * completed handler of its own, for #MTLStorageBuf::read's wait. Off: nothing. */
+  if (const uint64_t commit_seq = sharit_commit_seq::commit_if(
+          sharit::switch_on("gp_storagebuf_wait", true)))
+  {
+    [cmd_buffer_ref addCompletedHandler:^(id<MTLCommandBuffer> /*cb*/) {
+      sharit_commit_seq::completed(commit_seq);
+    }];
+  }
 
   [cmd_buffer_ref addCompletedHandler:^(id<MTLCommandBuffer> cb) {
 #if TARGET_OS_IOS

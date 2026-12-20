@@ -4,11 +4,11 @@ Every icon on the Touch interface's tool column, pies, top row and mode row, mod
 
 **Where the icons come from**
 
-- **The tool column** (the left side of the 3D view, and from beta 1.05 the Image Editor too) shows Blender's own toolbar icons in their own colors. The tool in use is lit: its icon turns yellow (#FFB02B) on a blue glass glow. Some buttons hold a group of tools: **hold** the button to pick another tool from the group (marked "In the hold menu" below).
+- **The tool column** (the left side of the 3D view, and from beta 1.05 the Image Editor and the Sequencer too) shows Blender's own toolbar icons in their own colors. The tool in use is lit: its icon turns yellow (#FFB02B) on a blue glass glow. Some buttons hold a group of tools: **hold** the button to pick another tool from the group (marked "In the hold menu" below).
 - **The pies** (squeeze the Pencil, click the controller's stick, or tap the puck's stick) use Apple's SF Symbols, picked from each entry's name, and the app's own mask picture for the Mask. There are seven: Sculpt, Modeling (Edit Mode), and Grease Pencil's Draw, Sculpt, Weight Paint, Vertex Paint and Edit pies (the last four from beta 1.05). Pies can be edited on the iPad; this map shows them as they ship.
 - **The top row and the mode row** use SF Symbols where Blender's icon has one, else Blender's own icon.
 - The node editors and the Video Sequencer have no icon column: their tools are a row of words.
 - The Desktop style shows Blender's own interface and icons, exactly as on a computer.
 
-> The tool column shows while a 3D view is the main editor. From beta 1.05 the Image Editor has one too, both as the main editor and in the drawer.
+> The tool column shows while a 3D view is the main editor. <mark>From beta 1.05 the Image Editor has one too, both as the main editor and in the drawer, and the Sequencer's tools are native columns.</mark>
 

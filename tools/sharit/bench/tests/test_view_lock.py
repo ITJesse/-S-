@@ -131,8 +131,11 @@ def _two_fingers(b, start, by, ms=400):
     time.sleep(0.4)
 
 
-def _lum(rgb):
-    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+def _differ(a, c):
+    """-=S=- (editors, 12-18) Two pixels differ in color, not only in brightness: on
+    Storyboarding's gray canvas the ball's blue Z end is about as bright as the canvas, so
+    brightness alone left it out of the ball (copy 3) and made the ball's drag short."""
+    return max(abs(x - y) for x, y in zip(a[:3], c[:3])) > 24
 
 
 def _gizmo(b):
@@ -157,7 +160,7 @@ def _gizmo(b):
     rows = []
     for py in range(y0, y1, 2):
         cols = [px for px in range(x0, x1, 2)
-                if abs(_lum(b.picture_rgb(on, px, py)) - _lum(b.picture_rgb(off, px, py))) > 24]
+                if _differ(b.picture_rgb(on, px, py), b.picture_rgb(off, px, py))]
         rows.append((py, cols))
     parts, cur = [], None
     gap = 0

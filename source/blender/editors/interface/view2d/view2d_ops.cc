@@ -237,8 +237,9 @@ static wmOperatorStatus view_pan_invoke(bContext *C, wmOperator *op, const wmEve
   ScrArea *area = CTX_wm_area(C);
   ARegion *region = CTX_wm_region(C);
   /* Only scroll the File/Asset Browser and Asset Shelf views with multiple finger on iOS. */
+  /* -=S=- (12-16, decision 48): Blender's middle button pans them too. */
   if ((area->spacetype == SPACE_FILE || region->regiontype == RGN_TYPE_ASSET_SHELF) &&
-      !(event->flag & WM_EVENT_MULTITOUCH_TWO_FINGERS))
+      !(event->flag & WM_EVENT_MULTITOUCH_TWO_FINGERS) && event->type != MIDDLEMOUSE)
   {
     return OPERATOR_FINISHED;
   }

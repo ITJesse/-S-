@@ -794,12 +794,17 @@ def _preferences_install_post_enable_on_install(
                 continue
 
             addon_module_name = "{:s}.{:s}.{:s}".format(_ext_base_pkg_idname, repo_item.module, pkg_id)
+            handle_error_addon = handle_error
+            # -=S=-: in the app, one sentence with the add-on's name (`addon_utils`).
+            if addon_utils._sharit_app():
+                def handle_error_addon(ex, module=addon_module_name):
+                    handle_error(RuntimeError(addon_utils._sharit_enable_error_sentence(module, ex)))
             addon_utils.enable(
                 addon_module_name,
                 default_set=True,
                 # Handled by `_extensions_repo_sync_wheels`.
                 refresh_handled=True,
-                handle_error=handle_error,
+                handle_error=handle_error_addon,
             )
         elif item_local.type == "asset-library":
             if pkg_id in pkg_id_sequence_asset_library_upgrade:

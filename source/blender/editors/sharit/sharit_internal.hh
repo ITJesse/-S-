@@ -34,8 +34,10 @@ struct AssetShelf;
 struct ID;
 struct PointerRNA;
 struct PropertyRNA;
+struct Scene; /* -=S=- (usd) */
 struct ScrArea;
 struct bContext;
+struct wmOperator; /* -=S=- (usd) */
 struct wmWindow;
 struct WorkSpace;
 }
@@ -143,6 +145,15 @@ bool alert_native(bContext *C,
                   const std::string &message,
                   const std::vector<AlertButton> &buttons,
                   std::function<void(bContext *C, int id)> done);
+/** -=S=- (interface, 12-14) A rename asked natively: an alert with a text field holding `value`,
+ * Cancel and Rename. `done` runs once in Blender's main loop with the new name, or null when it
+ * was cancelled (or closed as #alert_native's questions close). False when nothing is shown (as
+ * #alert_native): `done` never runs. The Rename Active Item and Rename Marker popovers ask it
+ * (`sharit_popups.mm`); any native control may (a marker's double tap). */
+bool rename_native(bContext *C,
+                   const std::string &title,
+                   const std::string &value,
+                   std::function<void(bContext *C, const std::string *name)> done);
 /** Development: a press of the button named `title` of such a question. */
 bool dialog_dev_press_button(const std::string &title);
 /** An operator's native question is up (the welcome sheet waits for it). */
@@ -274,6 +285,13 @@ bool preferences_sheet_show();
  * or, already up, switched to it (its rows made anew). False when that section isn't native or
  * the sheet can't show: the caller opens Blender's own window, as before. */
 bool preferences_sheet_show_current();
+/** -=S=- (editors, 12-15) True once after the sheet itself asked for Blender's Preferences window
+ * (a section or an add-on's own box Touch has no rows for); `touch_preferences_show` then leaves
+ * `screen.userpref_show` to open it. */
+bool preferences_blender_window_asked();
+/** The same asked for from outside the sheet (the test bench's set-up: Blender's own Preferences
+ * window, which nothing in Touch but the sheet opens, `sharit_dev_bench.mm`). */
+void preferences_blender_window_ask();
 /** An add-on's sidebar category (Blender's N panel) shown natively in the dock: true when the
  * layout reader reads every panel of it whole (`sharit_panels.mm`), false otherwise (nothing
  * changes: editors' dock tab opens Blender's sidebar). The main editor is the frame's. */
@@ -292,6 +310,10 @@ void addon_sidebar_native_clear();
 std::vector<std::string> view3d_sidebar_categories(bContext *C,
                                                    wmWindow *win,
                                                    std::vector<std::string> *r_addon_only = nullptr);
+/** -=S=- (interface, 12-16) The set that shows every category of `area`'s sidebar natively
+ * ("sharit_area_sidebar:*": the panels read whole; the others are left out of Touch), or null
+ * when no panel of it would show (no Sidebar button then). */
+const char *area_sidebar_set_if_any(bContext *C, wmWindow *win, ScrArea *area);
 /** The chosen category among `categories` (Blender's latest chosen that shows; else the first). */
 std::string view3d_sidebar_category(wmWindow *win, const std::vector<std::string> &categories);
 void view3d_sidebar_category_set(wmWindow *win, const std::string &category);
@@ -340,6 +362,8 @@ std::string properties_host_report(bContext *C);
 /** The same in a given editor's area and region (a described header's popover: the Image
  * Editor's Overlays). */
 void *panel_popover_view_in(const char *panel_set, wmWindow *win, ScrArea *area, ARegion *region);
+/** -=S=- (editors, 12-12) The tallest a #panel_popover_view_in host's popover may fit itself to. */
+void panel_popover_height_limit(void *host, double max_height);
 /** The native set of one of Blender's panels shown as a popover (`VIEW3D_PT_overlay`: the top
  * row's table), and its height in points; null: none. */
 const char *touch_popover_set(const char *panel, float *r_height);
@@ -359,6 +383,23 @@ void in_region_context(bContext *C,
 /** Runs `fn` on the next run-loop turn with the main context (skipped while there is none):
  * UIKit work never inside Blender's draw (creating or resizing views there crashed UIKit). */
 void next_turn(std::function<void(bContext *C)> fn);
+/** -=S=- (editors, 12-11) The tool column's light for the tool in use, on another control's
+ * button (an `SKButton *`): `sharit_touch_layout.mm`. */
+void tool_button_lit(void *button, bool on);
+/** -=S=- (editors, 12-11) The drawer Image Editor's tool column over its canvas: shown, hidden or
+ * brought up to date from its canvas's draw (`sharit_image_tools.mm`). */
+void image_tools_update(const bContext &C, const ARegion &region);
+/** -=S=- (editors, 12-13: "Fix them first", A1) The Sequencer's Preview's tool column, the same
+ * way, when it isn't the main editor (`sharit_image_tools.mm`). */
+void seq_preview_tools_update(const bContext &C, const ARegion &region);
+/** -=S=- (interface, 12-10) A tap on one of Blender's property buttons in an editor that shows
+ * them small (a node's body in the node canvas): the button under `xy_region` (pixels in
+ * `region`, as `event->mval`) is clicked as a mouse clicks it, so it does what it does in
+ * Blender, alone and where it is: a pull-down opens its menu (the kit's, `sharit_popups`), a
+ * number its text edit (the number pad), a toggle or an expanded enum's item is set (one undo
+ * step). False, and nothing done, for anything else (no button, a label, an operator, a socket,
+ * a button that can't be edited now): the caller does its own (the node inspector). */
+bool panel_row_open_alone(bContext *C, ARegion *region, const int xy_region[2]);
 
 #ifdef __OBJC__
 /** Touch's window bar: the game controller icon, shown while one is connected; a tap shows its
@@ -366,6 +407,9 @@ void next_turn(std::function<void(bContext *C)> fn);
 SKButton *gamepad_status_button();
 /** Preferences > Navigation > Gamepad: the controller and its battery, live while shown. */
 UIView *gamepad_status_live_view();
+/** Preferences > System > Sound: the iPad's audio output now (route, rate, channels, buffer),
+ * live while shown (`sharit_audio_output.mm`). */
+UIView *audio_output_live_view();
 /** Blender's own window (GHOST's), even while SHARiT's overlay window is key. */
 UIWindow *blender_window();
 /**
@@ -425,6 +469,25 @@ void panel_check_tick(bContext *C);
 void files_check_tick(bContext *C);
 /** An Import or Save sheet closed as soon as its operator is gone (`sharit_files.mm`). */
 void files_sheet_watch(bContext *C);
+/** -=S=- (usd, 12-15, issue 6) A render whose Output path can't be written goes to
+ * `Documents/Renders` (`sharit_render_output.mm`): its decision made on the main thread, and
+ * its report of where the render went. Run at every main-loop turn. */
+void render_output_watch(bContext *C);
+/** -=S=- (usd, 12-15, issue 39) The wait while an importer or exporter runs
+ * (`sharit_work_wait.mm`): put up before `op`'s file-select event is sent (`line`: "Importing
+ * “name”"; `done`: what VoiceOver hears after, "Import finished"); #work_wait_operator_taken when
+ * Blender takes that event to run the operator; #work_wait_tick every main-loop turn takes it
+ * down on the first turn after. #work_wait_read: its state, for the bench. */
+void work_wait_begin(bContext *C,
+                     const wmOperator *op,
+                     const std::string &line,
+                     const std::string &done);
+void work_wait_operator_taken(const wmOperator *op);
+void work_wait_tick(bContext *C);
+std::string work_wait_read();
+/** The movie file a Render Animation of `scene` writes (`FILE_MAX`), where it is really written
+ * (the redirect applied), asked without anything being written or reported. */
+void render_movie_path(const Scene *scene, char *r_filepath);
 /** Development: Blender's window and every window above it in its scene, as a PNG at `path`. */
 void write_screenshot_png(const char *path);
 /** Classic Touch's top row and floating header groups over the 3D view (shown with the frame). */

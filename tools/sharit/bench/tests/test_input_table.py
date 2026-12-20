@@ -44,7 +44,8 @@ if not hasattr(bpy.types, 'SHARIT_OT_bench_events'):
                 return {'FINISHED'}
             if event.type not in self._skip:
                 ns['sharit_events'].append([event.type, event.value, event.mouse_x, event.mouse_y,
-                                            bool(event.is_tablet)])
+                                            bool(event.is_tablet), bool(event.shift),
+                                            bool(event.ctrl)])
             # (A test may keep an event type from Blender: a right press opens a menu, which
             # would take the release before it is written down here.)
             if event.type in ns.get('sharit_events_keep', ()):
@@ -69,6 +70,9 @@ NOT_REACHED = {
     "tool_flick": "nothing to see: a tool's drag sends no pan, so a fast lift leaves none "
                   "(covered by tool_drag's event list)",
     "tool_point_flick": "as tool_flick",
+    "pencil_down_squeeze_button": "the Pencil's touch-down is asked only where Grease Pencil's "
+                                  "Draw Mode inks at contact; its answer there (no press) is "
+                                  "pencil_drag_squeeze_button's",
 }
 
 
@@ -501,6 +505,114 @@ def test_row_pencil_tap(b):
     assert _near(b, press, p)
 
 
+def test_row_pencil_down_view3d_paint(b):
+    """-=S=- (gp-input, 12-10) In Grease Pencil's Draw Mode, where a click paints, the Pencil's
+    press comes when it touches down: a careful start (under UIKit's ten points of drag) holds
+    Blender's button for about the whole touch. In Sculpt Mode (the same region kind) the Pencil
+    is not asked where it lands: its press waits for UIKit's drag, as before."""
+    import test_gpencil_strokes as g
+    import test_gpencil_touchdown_ink as ink
+    try:
+        ink.switch(b, True)
+        _sculpt(b)
+        ink.counters(b)
+        samples, total = ink.creep(_free_point(b))
+        gap, evs = ink.press_to_release(b, samples)
+        assert not ink.counters(b).get(ink.SWITCH + ".press"), "Sculpt Mode pressed at contact"
+        assert gap < 0.8 * total / 1000.0, (gap, total)
+
+        def draw(b):
+            p = b.view3d_point(0.3, 0.4)
+            samples, total = ink.creep(p)
+            gap, evs = ink.press_to_release(b, samples)
+            press = ink.presses(evs)[0]
+            assert press[4] and _near(b, press, p), press
+            assert gap >= 0.8 * total / 1000.0, (gap, total)
+            assert ink.counters(b).get(ink.SWITCH + ".press") == 1
+        g._run(b, draw)
+    finally:
+        ink.switch(b, None)
+
+
+def _table_rows():
+    """The table's rows as written (`wm_ios_input_table.cc`): (id, pointer, gesture, kind, state,
+    style, action), the names without their prefixes."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    source = os.path.normpath(os.path.join(
+        here, "..", "..", "..", "..", "source", "blender", "windowmanager", "intern",
+        "wm_ios_input_table.cc"))
+    with open(source) as f:
+        text = f.read()
+    rows = re.findall(r'^\s*\{"(\w+)",\s*([\w]+),\s*([\w]+),\s*([\w]+),\s*([\w]+),\s*([\w]+),'
+                      r'\s*([\w]+)', text, re.M)
+    strip = lambda w: re.sub(r"^(GHOST_kIOSPointer|GHOST_kIOSGesture|GHOST_kIOSInput|"
+                             r"WM_IOS_REGION_|WM_IOS_INPUT_|STYLE_)", "", w)
+    return [tuple([r[0]] + [strip(w) for w in r[1:]]) for r in rows]
+
+
+def test_a_pencil_touch_down_finds_its_one_row_only(b):
+    """-=S=- (gp-input, 12-10; the editors worker's check) `wm_window.cc` now looks up where the
+    Pencil touches down (in Grease Pencil's Draw Mode only). Before, nothing asked the table for
+    the Pencil's touch-down; now one ask does (`GHOST_WindowIOS.mm`, the contact press). Listed:
+    every row, then the row a Pencil touch-down finds for every region kind, state and style, as
+    `WM_ios_input_action` walks the table (first row that matches; ANY matches all). VIEW3D_PAINT,
+    idle, finds its row; every kind in SQUEEZE_BUTTON finds `pencil_down_squeeze_button` (-=S=-
+    editors, 12-18: decision 48, the squeeze holds the middle or right button, and its answer,
+    none, keeps the tip from pressing the left button; that state is set only where the Pencil
+    is idle); everywhere else none (the press waits for UIKit's drag)."""
+    rows = _table_rows()
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..",
+                           "source", "blender", "windowmanager", "intern",
+                           "wm_ios_input_table.cc")) as f:
+        assert len(rows) == len(re.findall(r'^\s*\{"\w+",', f.read(), re.M)), "a row not read"
+    print("the table, %d rows:" % len(rows))
+    for r in rows:
+        print("  %-40s %-8s %-20s %-16s %-10s %-7s %s" % r)
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.normpath(os.path.join(here, "..", "..", "..", ".."))
+    with open(os.path.join(root, "source", "blender", "windowmanager", "WM_ios_input_table.hh")) as f:
+        header = f.read()
+    kinds = re.findall(r"^\s*WM_IOS_REGION_(\w+)", header, re.M)
+    kinds = [k for k in kinds if k != "ANY"]
+    states = [w for w in re.findall(r"^\s*WM_IOS_INPUT_(\w+)", header, re.M) if w != "STATE_ANY"]
+    assert "VIEW3D_PAINT" in kinds and "IDLE" in states, (kinds, states)
+    found = {}
+    for kind in kinds:
+        for state in states:
+            for style in ("BLENDER", "SHARIT"):
+                hit = next((r[0] for r in rows
+                            if r[2] == "TouchDown" and r[1] in ("Pencil", "ANY_POINTER") and
+                            r[3] in ("K_ANY", kind) and r[4] in ("S_ANY", state) and
+                            r[5] in ("ANY", style)), None)
+                found[(kind, state, style)] = hit
+    print("a Pencil touch-down (before: never asked; after):")
+    for kind in kinds:
+        print("  %-16s %s" % (kind, ", ".join("%s/%s: %s" % (st, sy, found[(kind, st, sy)] or "-")
+                                               for st in states for sy in ("BLENDER", "SHARIT"))))
+    hits = {k: v for k, v in found.items() if v}
+    expected = {("VIEW3D_PAINT", "IDLE", sy): "pencil_down_view3d_paint"
+                for sy in ("BLENDER", "SHARIT")}
+    # -=S=- (editors, 12-18) Decision 48's state, while the squeeze holds a button.
+    if "SQUEEZE_BUTTON" in states:
+        expected.update({(kind, "SQUEEZE_BUTTON", sy): "pencil_down_squeeze_button"
+                         for kind in kinds for sy in ("BLENDER", "SHARIT")})
+    assert hits == expected, sorted(set(hits.items()) ^ set(expected.items()))
+    # The one ask: the Pencil's touch-down is asked of the table in one place only.
+    asks = []
+    for folder in (os.path.join(root, "intern", "ghost", "intern"),
+                   os.path.join(root, "source", "blender", "editors", "sharit"),
+                   os.path.join(root, "source", "blender", "windowmanager", "intern")):
+        for name in sorted(os.listdir(folder)):
+            if name.endswith((".mm", ".cc")):
+                with open(os.path.join(folder, name)) as f:
+                    asks += [name for line in f
+                             if re.search(r"GestureTouchDown\s+pointer:GHOST_kIOSPointerPencil", line)]
+    assert asks == ["GHOST_WindowIOS.mm"], asks
+
+
+test_a_pencil_touch_down_finds_its_one_row_only.keep_state = True
+
+
 def test_row_pencil_drag(b):
     """The Pencil's drag is a left drag and never a pan, also where a finger orbits; in Sculpt
     Mode too (where a finger's tap does not even click)."""
@@ -652,6 +764,201 @@ def test_a_squeeze_is_nothing_without_a_pie_system(b):
 
 
 test_a_squeeze_is_nothing_without_a_pie_system.style = "CLASSIC"
+
+
+# -=S=- (the user, 12-16) Shift and the squeeze is Blender's middle button, Ctrl and the squeeze
+# its right button: pressed as the squeeze begins where the Pencil hovers, held while it hovers
+# (the cursor follows: a drag), released as it ends, with Shift or Ctrl taken off as Emulate 3
+# Button Mouse takes Alt off. The keymap answers: `view3d.rotate` on MIDDLEMOUSE
+# (blender_default.py 1683), the context menus and a tool's cancel on RIGHTMOUSE. The modifier
+# is held here as a hardware keyboard holds it; the puck's and a controller's reach the same
+# event state (`WM_ios_input_send_key`).
+
+def _hold(b, mod, down):
+    usage, bit = b.MODIFIERS[mod]
+    b._keyboard(["%s %d %d - -" % ("down" if down else "up", usage, bit if down else 0)])
+    time.sleep(0.15)
+
+
+def _rotation(b):
+    return b.py("import bpy\n_w = bpy.context.window\n"
+                "_a = max((a for a in _w.screen.areas if a.type == 'VIEW_3D'), "
+                "key=lambda a: a.width * a.height)\n"
+                "result = list(_a.spaces.active.region_3d.view_rotation)")
+
+
+def _squeeze_with(b, mod, points, keep=()):
+    """`mod` held, the squeeze begun at points[0], changed at each next point, ended at the
+    last; the events Blender saw."""
+    _set(b, "act")
+    _record(b)
+    if keep:
+        b.py("bpy.app.driver_namespace['sharit_events_keep'] = %r" % list(keep), window=False)
+    _hold(b, mod, True)
+    try:
+        _clear(b)
+        taken = b.pencil_squeeze(points[0], phases=(0,), settle=0.1)
+        for p in points[1:]:
+            taken += b.pencil_squeeze(p, phases=(1,), gap=0.0, settle=0.05)
+        taken += b.pencil_squeeze(points[-1], phases=(2,), settle=0.3)
+        return taken, _events(b)
+    finally:
+        _hold(b, mod, False)
+        b.py("bpy.app.driver_namespace['sharit_events_keep'] = []", window=False)
+        _set(b, "system")
+
+
+def _modal(b):
+    return b.py("result = [o.bl_idname for o in bpy.context.window.modal_operators]")
+
+
+def _button(events, kind):
+    return [e for e in events if e[0] == kind and e[1] in ("PRESS", "RELEASE")]
+
+
+def test_row_pencil_squeeze_shift_middle(b):
+    """Shift and the squeeze, the Pencil moving as it hovers: a middle press without Shift
+    where the squeeze began, the view orbits (`view3d.rotate`: Shift and the middle button
+    would have panned, `view3d.move`), and the squeeze's end lets go (the orbit, which takes
+    the release itself, has ended). No pie opens."""
+    p = _free_point(b)
+    before = _rotation(b)
+    taken, events = _squeeze_with(b, "shift", [p] + [(p[0] + 15.0 * i, p[1]) for i in range(1, 9)])
+    assert all(taken), taken
+    middle = _button(events, "MIDDLEMOUSE")
+    assert middle and middle[0][1] == "PRESS", _kinds(events)
+    assert "VIEW3D_OT_rotate" not in _modal(b), "the orbit kept going after the squeeze ended"
+    assert not middle[0][5] and not middle[0][6], ("Shift reached Blender with the press", middle[0])
+    assert _near(b, middle[0], p, DRAG_SLACK), (middle[0], _px(b, p))
+    assert _rotation(b) != before, ("the middle drag did not orbit the view", _kinds(events),
+                                    [e[:4] for e in events][:30])
+    assert pie._pie(b) is None, "the pie opened for Shift and the squeeze"
+    assert not _button(events, "LEFTMOUSE"), _kinds(events)
+
+
+def test_a_quick_shift_squeeze_is_a_middle_click(b):
+    """Shift and a quick squeeze, the Pencil still: the middle button down and up at one point
+    (a transform's axis lock, Circle Select's deselect); the view does not turn."""
+    p = _free_point(b)
+    before = _rotation(b)
+    taken, events = _squeeze_with(b, "shift", [p])
+    middle = _button(events, "MIDDLEMOUSE")
+    assert middle and middle[0][1] == "PRESS", _kinds(events)
+    assert "VIEW3D_OT_rotate" not in _modal(b), "the middle button was not let go"
+    assert _rotation(b) == before
+
+
+def test_row_pencil_squeeze_ctrl_right(b):
+    """Ctrl and the squeeze: Blender's right press without Ctrl where the Pencil hovers, and its
+    release when the squeeze ends (kept from Blender here: its context menu would take the
+    release before it is written down)."""
+    p = _free_point(b)
+    taken, events = _squeeze_with(b, "ctrl", [p, (p[0] + 4.0, p[1])], keep=("RIGHTMOUSE",))
+    assert all(taken), taken
+    right = _button(events, "RIGHTMOUSE")
+    assert [e[1] for e in right] == ["PRESS", "RELEASE"], _kinds(events)
+    assert not right[0][5] and not right[0][6], ("Ctrl reached Blender with the press", right[0])
+    assert _near(b, right[0], p, DRAG_SLACK), (right[0], _px(b, p))
+    assert pie._pie(b) is None
+
+
+def test_a_ctrl_squeeze_opens_the_context_menu(b):
+    """Ctrl and the squeeze over the 3D view in Object Mode is the right click's own answer,
+    the Object context menu (`VIEW3D_MT_object_context_menu` on RIGHTMOUSE), not Ctrl's."""
+    p = _free_point(b)
+    b.py("bpy.app.driver_namespace['sharit_menu_seen'] = []\n"
+         "import bpy\n"
+         "def _seen(self, context):\n"
+         "    bpy.app.driver_namespace['sharit_menu_seen'].append(1)\n"
+         "bpy.app.driver_namespace['sharit_menu_fn'] = _seen\n"
+         "bpy.types.VIEW3D_MT_object_context_menu.append(_seen)", window=False)
+    try:
+        _squeeze_with(b, "ctrl", [p])
+        b.wait_until(lambda: b.py("result = len(bpy.app.driver_namespace['sharit_menu_seen'])",
+                                  window=False) > 0, what="the Object context menu")
+    finally:
+        b.py("import bpy\nbpy.types.VIEW3D_MT_object_context_menu.remove("
+             "bpy.app.driver_namespace['sharit_menu_fn'])", window=False)
+        b.key("ESC")
+
+
+def test_shift_and_ctrl_together_are_the_plain_squeeze(b):
+    """Shift and Ctrl together choose no button: no middle or right press."""
+    p = _free_point(b)
+    _set(b, "act")
+    _record(b)
+    _hold(b, "shift", True)
+    usage, bit = b.MODIFIERS["ctrl"]
+    b._keyboard(["down %d %d - -" % (usage, bit | b.MODIFIERS["shift"][1])])
+    try:
+        _clear(b)
+        b.pencil_squeeze(p, phases=(0, 2))
+        events = _events(b)
+        assert not _button(events, "MIDDLEMOUSE") and not _button(events, "RIGHTMOUSE"), (
+            _kinds(events))
+    finally:
+        b._keyboard(["up %d %d - -" % (usage, b.MODIFIERS["shift"][1])])
+        _hold(b, "shift", False)
+        if pie._pie(b) is not None:
+            b.pencil_squeeze(p, phases=(0, 2))
+        _set(b, "system")
+
+
+def _held_middle(b, p):
+    """Shift and the squeeze begun at `p` and held; returns the function that ends it."""
+    _set(b, "act")
+    _record(b)
+    _hold(b, "shift", True)
+    _clear(b)
+    b.pencil_squeeze(p, phases=(0,), settle=0.1)
+
+    def end():
+        b.pencil_squeeze(p, phases=(2,), settle=0.3)
+        _hold(b, "shift", False)
+        _set(b, "system")
+    return end
+
+
+def test_row_pencil_drag_squeeze_button(b):
+    """With the squeeze's middle button held, the Pencil's tip dragged on the glass moves the
+    cursor (the drag goes on, the view orbits) and presses no left button."""
+    p = _free_point(b)
+    before = _rotation(b)
+    end = _held_middle(b, p)
+    try:
+        b.pencil_path([p, (p[0] + 60.0, p[1]), (p[0] + 120.0, p[1])])
+        events = _events(b)
+    finally:
+        end()
+    assert not _button(events, "LEFTMOUSE"), _kinds(events)
+    assert _rotation(b) != before, "the drag under the tip did not orbit"
+
+
+def test_row_pencil_tap_squeeze_button(b):
+    """With the squeeze's middle button held, a tap of the tip presses no left button."""
+    p = _free_point(b)
+    end = _held_middle(b, p)
+    try:
+        b.pencil_tap((p[0] + 30.0, p[1]))
+        events = _events(b)
+    finally:
+        end()
+    assert not _button(events, "LEFTMOUSE"), _kinds(events)
+
+
+def test_row_pencil_double_tap_squeeze_button(b):
+    """With the squeeze's middle button held, two quick taps of the tip are no double tap and no
+    click."""
+    p = _free_point(b)
+    end = _held_middle(b, p)
+    try:
+        b.pencil_tap((p[0] + 30.0, p[1]), settle=0.05)
+        b.pencil_tap((p[0] + 30.0, p[1]))
+        events = _events(b)
+    finally:
+        end()
+    assert not _button(events, "LEFTMOUSE"), _kinds(events)
+    assert "TOUCH_DOUBLE_TAP" not in _types(events), _kinds(events)
 
 
 def _tool(b, start):

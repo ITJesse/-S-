@@ -19,6 +19,12 @@ set(INC
 set(INC_SYS
 )
 
+# -=S=- (`gp_live_stroke`): asks Python which depsgraph handlers are registered.
+if(WITH_PYTHON)
+  set_source_files_properties(grease_pencil/sharit_gp_live_paint.cc
+    PROPERTIES COMPILE_DEFINITIONS WITH_PYTHON)
+endif()
+
 set(SRC
   brush_asset_ops.cc
   paint_cursor.cc
@@ -55,6 +61,7 @@ set(SRC
   grease_pencil/paint.cc
   grease_pencil/paint_common.cc
   grease_pencil/paint_cursor.cc
+  grease_pencil/sharit_gp_predicted_tip.cc
   grease_pencil/sculpt_clone.cc
   grease_pencil/sculpt_grab.cc
   grease_pencil/sculpt_pinch.cc
@@ -64,6 +71,8 @@ set(SRC
   grease_pencil/sculpt_strength.cc
   grease_pencil/sculpt_thickness.cc
   grease_pencil/sculpt_twist.cc
+  grease_pencil/sharit_gp_stroke.cc
+  grease_pencil/sharit_gp_live_paint.cc
   grease_pencil/tint.cc
   grease_pencil/trace.cc
   grease_pencil/trace_util.cc
@@ -125,6 +134,9 @@ set(SRC
   curves/sculpt_intern.hh
 
   grease_pencil/grease_pencil_intern.hh
+  grease_pencil/sharit_gp_predicted_tip.hh
+  grease_pencil/sharit_gp_stroke.hh
+  grease_pencil/sharit_gp_live_paint.hh
   grease_pencil/trace_util.hh
   grease_pencil/weight_paint.hh
 

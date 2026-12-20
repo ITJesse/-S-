@@ -419,6 +419,26 @@ wmOperatorStatus view3d_touch_navigate(bContext *C, const wmEvent *event)
     if (RV3D_LOCK_FLAGS(rv3d) & RV3D_LOCK_ROTATION) {
       return OPERATOR_FINISHED;
     }
+    /* -=S=- (sculpt, 12-14, GitHub issue 19: "Trackball does nothing") Preferences' Orbit Method:
+     * with Trackball, Blender's own trackball (#viewrotate_apply) from the finger's last place to
+     * this one: the point under the finger turns on a sphere in the view, any orientation. */
+    if (U.flag & USER_TRACKBALL) {
+      float from[3], to[3], axis[3], dvec[3], q[4];
+      calctrackballvec(&region->winrct, event->prev_xy, from);
+      calctrackballvec(&region->winrct, event->xy, to);
+      sub_v3_v3v3(dvec, to, from);
+      float angle = (len_v3(dvec) / (2.0f * V3D_OP_TRACKBALLSIZE)) * float(M_PI);
+      angle = angle_wrap_rad(angle * U.view_rotate_sensitivity_trackball);
+      cross_v3_v3v3(axis, from, to);
+      if (normalize_v3(axis) > 0.0f) {
+        axis_angle_to_quat(q, axis, angle);
+        mul_qt_qtqt(rv3d->viewquat, q, rv3d->viewquat);
+        normalize_qt(rv3d->viewquat);
+        rv3d->view = RV3D_VIEW_USER;
+      }
+      ED_region_tag_redraw(region);
+      return OPERATOR_FINISHED;
+    }
     /* Yaw round the world's up axis, pitch round the view's horizontal axis. On the view's
      * rotation (the inverse of `viewquat`) that is: `yaw * rotation * pitch`. */
     float yaw[4], pitch[4], rotation[4], tmp[4];
@@ -447,8 +467,10 @@ static wmOperatorStatus viewrotate_invoke(bContext *C, wmOperator *op, const wmE
   /* Only scroll view with multiple fingers on iOS.
    * -=S=- (12-09): and from the navigation gizmo's ball, whose drag comes as a left button's
    * (it was turned away here with every other, so the ball did nothing on the iPad). */
+  /* -=S=- (12-16, decision 48): and from Blender's middle button, which the Pencil's squeeze
+   * with Shift holds (or a mouse's): it orbits, as everywhere. */
   if (!(event->flag & WM_EVENT_MULTITOUCH_TWO_FINGERS) &&
-      !ED_view3d_navigate_gizmo_is_modal(CTX_wm_region(C)))
+      !ED_view3d_navigate_gizmo_is_modal(CTX_wm_region(C)) && event->type != MIDDLEMOUSE)
   {
     return OPERATOR_FINISHED;
   }

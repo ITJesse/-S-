@@ -542,7 +542,7 @@ const char *const k_popover_node_tool_types = R"JSON(
       "title": "Object Types",
       "closed": false,
       "hide_header": true,
-      "data": "node_tree",
+      "data": "space.node_tree",
       "rows": [
         {
           "prop": "is_type_mesh",
@@ -582,7 +582,7 @@ const char *const k_popover_node_tool_modes = R"JSON(
       "title": "Modes",
       "closed": false,
       "hide_header": true,
-      "data": "node_tree",
+      "data": "space.node_tree",
       "rows": [
         {
           "prop": "is_mode_object",
@@ -623,7 +623,7 @@ const char *const k_popover_node_tool_options = R"JSON(
       "title": "Options",
       "closed": false,
       "hide_header": true,
-      "data": "node_tree",
+      "data": "space.node_tree",
       "rows": [
         {
           "prop": "use_wait_for_click"

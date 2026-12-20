@@ -1563,8 +1563,11 @@ static void aside_watch_start()
      * touches: a canvas recognizer would otherwise end the tap as the canvas's (a tap on empty
      * canvas) and cancel the control's tracking, so its choice never changed (12-04). UIKit spares
      * its own controls so; the kit's are custom controls. */
+    /* -=S=- (editors, 12-14: A3) A list among them too (the Asset Browser's catalogs, a table
+     * view): its rows are not controls, so the canvas's tap ended the touch and a tap on a row
+     * chose nothing (`test_asset_catalogs`); its drags scroll it, not the canvas. */
     for (UIView *v = touch.view; v != nil && v != self; v = v.superview) {
-      if (![v isKindOfClass:UIControl.class]) {
+      if (![v isKindOfClass:UIControl.class] && ![v isKindOfClass:UIScrollView.class]) {
         continue;
       }
       for (UIView *overlay : self.host->overlay_views) {

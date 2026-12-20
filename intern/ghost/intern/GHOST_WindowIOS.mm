@@ -16,6 +16,8 @@
 #include "GHOST_EventKey.hh"
 #include "GHOST_EventTouch.hh"
 #include "GHOST_EventTrackpad.hh"
+#include "GHOST_PencilIOS.h" /* -=S=- (gp-input, 12-10) */
+#include "GHOST_LiveInkIOS.h" /* -=S=- (gp-wetink, 12-10) */
 
 #import <GameController/GameController.h>
 #import <Metal/Metal.h>
@@ -23,6 +25,7 @@
 #import <UIKit/UIKit.h>
 #import <UIKit/UIPencilInteraction.h>
 
+#include <algorithm>
 #include <unordered_map>
 
 /* -=S=- (usd U3): `GHOST_DropIOS.mm`. */
@@ -170,6 +173,8 @@ extern "C" void GHOST_iosCommitTextEntry(void);
 /* Implemented in GHOST_SystemIOS.mm. */
 extern "C" void GHOST_iosLatencyPencilSamples(double oldest, double newest);
 extern "C" void GHOST_iosLatencyPencilEnd();
+/* -=S=- (gp scoreboard): the Pencil's touches (`GHOST_PencilRecordIOS.mm`). */
+extern "C" void GHOST_iosPencilTouches(void *touch, void *event, void *view, char phase);
 extern "C" void GHOST_iosSceneLog(const char *what);
 UIWindowScene *GHOST_iosGetWindowScene();
 
@@ -248,6 +253,8 @@ void GHOST_iosNativeUISetPencilPoint(CGPoint point);
 void GHOST_iosNativeUISetFingerPoint(CGPoint point);
 /* A quick meter is up: the Pencil changes its value (and must not reach Blender). */
 bool GHOST_iosNativeUIQuickMeterPencil(CGPoint point, int phase);
+/* -=S=- (gp-input, 12-10): a pie or a quick meter is open (`GHOST_NativeUIIOS.mm`). */
+bool GHOST_iosNativeModal();
 
 // #define IOS_INPUT_LOGGING
 #if defined(IOS_INPUT_LOGGING)
@@ -278,6 +285,9 @@ typedef struct UserInputEvent {
     LEFT_BUTTON_UP,
     RIGHT_BUTTON_DOWN,
     RIGHT_BUTTON_UP,
+    /** -=S=- (12-16): the Pencil's squeeze with Shift (#GHOST_kIOSInputMiddleButton). */
+    MIDDLE_BUTTON_DOWN,
+    MIDDLE_BUTTON_UP,
     PENCIL_TAP,
     DOUBLE_TAP,
   };
@@ -329,6 +339,10 @@ typedef struct UserInputEvent {
         return @"RB-DOWN";
       case RIGHT_BUTTON_UP:
         return @"RB-UP";
+      case MIDDLE_BUTTON_DOWN:
+        return @"MB-DOWN";
+      case MIDDLE_BUTTON_UP:
+        return @"MB-UP";
       case PENCIL_TAP:
         return @"PENCIL-TAP";
       case DOUBLE_TAP:
@@ -402,6 +416,14 @@ static bool g_pencil_mode = false;
 extern "C" void GHOST_iosPencilModeSet(bool on)
 {
   g_pencil_mode = on;
+}
+/* -=S=- (12-16): a button held by the Pencil's squeeze with Shift or Ctrl (the input table's
+ * #GHOST_kIOSInputMiddleButton, #GHOST_kIOSInputRightButton): the Pencil's touches then only
+ * move the cursor (`pencil_*_squeeze_button` rows), so the held drag goes on under the tip. */
+static bool g_squeeze_button_held = false;
+extern "C" bool GHOST_iosSqueezeButtonHeld()
+{
+  return g_squeeze_button_held;
 }
 #ifdef WITH_APPLE_CROSSPLATFORM
 static bool ghost_ios_forward_pointer(
@@ -529,6 +551,7 @@ static bool sk_landings_two(NSMapTable<UITouch *, NSValue *> *book,
   for (UITouch *touch in touches) {
     if (touch.type == UITouchTypePencil) {
       [pencil_samples removeAllObjects];
+      GHOST_iosPencilTouches(touch, event, self.view, 'b'); /* -=S=- */
     }
   }
   if (landings == nil) {
@@ -567,6 +590,7 @@ static bool sk_landings_two(NSMapTable<UITouch *, NSValue *> *book,
   /* Before the action runs (from super): the samples of this very event. */
   for (UITouch *touch in touches) {
     if (touch.type == UITouchTypePencil) {
+      GHOST_iosPencilTouches(touch, event, self.view, 'm'); /* -=S=- */
       NSArray<UITouch *> *coalesced = [event coalescedTouchesForTouch:touch];
       if (coalesced.count > 0) {
         GHOST_iosLatencyPencilSamples(coalesced.firstObject.timestamp,
@@ -809,6 +833,13 @@ extern "C" bool GHOST_iosKeysReachBlender(void)
   UIScreenEdgePanGestureRecognizer *edge_swipe_right;
   // GHOSTUILongPressGestureRecognizer *long_press_gesture_recognizer;
 
+  /** -=S=- (12-16): what this squeeze is, as the input table answered when it began, kept
+   * for its later phases (a modifier let go mid-squeeze changes nothing), and whether it holds
+   * a button down (#GHOST_kIOSInputMiddleButton, #GHOST_kIOSInputRightButton). */
+  int squeeze_action;
+  bool squeeze_button_down;
+  bool squeeze_button_middle;
+
   /* Data from the Apple pencil */
   UITouch *current_pencil_touch;
   GHOST_TabletData tablet_data;
@@ -847,6 +878,20 @@ extern "C" bool GHOST_iosKeysReachBlender(void)
   /** -=S=-: where the running click-drag last was (a cancelled one releases there). */
   CGPoint pan_last_point;
   bool pan_last_known;
+  /** -=S=- (gp-input, 12-10, `GHOST_PencilIOS.h`): the Pencil's press went at contact (ink at
+   * touch-down): its samples go from #touchesMoved as they come, its release at the lift; its tap
+   * and drag recognizers send nothing for that touch. `pencil_contact`: the button is down;
+   * `pencil_contact_touch`: the current Pencil touch began so; `pencil_contact_moved`: a move
+   * has gone since the press. */
+  bool pencil_contact;
+  bool pencil_contact_touch;
+  bool pencil_contact_moved;
+  /** -=S=- (gp-input, 12-10): the bench's stand-in prediction's last sample time. */
+  NSTimeInterval pencil_predict_last_time;
+  /* -=S=- (gp-input): the contact press waits for the first sample with a force (the Pencil
+   * touched down too lightly to say: the stroke must not begin at a zero radius). */
+  bool pencil_contact_held;
+  float pencil_contact_pressure;
   /** Time and place of the last finger tap in a navigation region, for double taps. */
   CFTimeInterval last_nav_tap_time;
   CGPoint last_nav_tap_point;
@@ -1533,7 +1578,7 @@ extern "C" bool GHOST_iosPencilBarrelSqueeze(CGPoint point, bool has_point, int 
     ev_tablet.IOSTouch = event_info.touch_flags;
     /* Where haptic feedback plays (in view points). */
     if (event_info.location.x >= 0.0) {
-      const CGFloat scale = window->getView().contentScaleFactor;
+      const CGFloat scale = window->getWindowScaleFactor(); /* -=S=- (issue 34) */
       GHOST_iosHapticSetPoint((void *)window->getView(),
                               event_info.location.x / scale,
                               event_info.location.y / scale);
@@ -1606,6 +1651,20 @@ extern "C" bool GHOST_iosPencilBarrelSqueeze(CGPoint point, bool has_point, int 
                                                                 GHOST_kEventButtonUp,
                                                                 window,
                                                                 GHOST_kButtonMaskRight,
+                                                                ev_tablet));
+          break;
+        case UserInputEvent::EventTypes::MIDDLE_BUTTON_DOWN:
+          system->pushEvent(std::make_unique<GHOST_EventButton>(system->getMilliSeconds(),
+                                                                GHOST_kEventButtonDown,
+                                                                window,
+                                                                GHOST_kButtonMaskMiddle,
+                                                                ev_tablet));
+          break;
+        case UserInputEvent::EventTypes::MIDDLE_BUTTON_UP:
+          system->pushEvent(std::make_unique<GHOST_EventButton>(system->getMilliSeconds(),
+                                                                GHOST_kEventButtonUp,
+                                                                window,
+                                                                GHOST_kButtonMaskMiddle,
                                                                 ev_tablet));
           break;
         case UserInputEvent::EventTypes::DOUBLE_TAP:
@@ -1778,6 +1837,62 @@ extern "C" bool GHOST_iosPencilBarrelSqueeze(CGPoint point, bool has_point, int 
   GHOST_iosTouchLog(line.UTF8String);
 }
 
+/* -=S=- live ink (gp-wetink, `GHOST_LiveInkIOS.mm`): the Pencil's samples of this delivery and
+ * the predicted ones (gp-input's store), in the view's points, the moment UIKit delivers them.
+ * The switch is read before any UIKit call: nothing while `gp_live_ink` is off. Samples before the
+ * first one with force are left out, so the ink starts where Blender's stroke does (touchdown-ink
+ * holds the press until the first force). */
+static bool live_ink_pressed = false;
+static void live_ink_pencil(const GHOST_LiveInkPhase phase,
+                            UITouch *touch,
+                            UIEvent *event,
+                            GHOST_WindowIOS *window)
+{
+  if (!GHOST_iosLiveInkOn()) {
+    return;
+  }
+  UIView *view = window->getView();
+  constexpr int max_samples = 64;
+  GHOST_LiveInkSample samples[max_samples], predicted[16];
+  int samples_len = 0, predicted_len = 0;
+  if (phase == GHOST_LIVE_INK_DOWN) {
+    live_ink_pressed = false;
+  }
+  if (phase == GHOST_LIVE_INK_DOWN || phase == GHOST_LIVE_INK_MOVE) {
+    for (UITouch *t in [event coalescedTouchesForTouch:touch] ?: @[ touch ]) {
+      if (samples_len == max_samples) {
+        break;
+      }
+      if (!live_ink_pressed) {
+        if (t.force <= 0.0) {
+          continue; /* Blender's press waits for the first force (touchdown-ink). */
+        }
+        live_ink_pressed = true;
+      }
+      const CGPoint p = [t locationInView:view];
+      const CGFloat max_force = t.maximumPossibleForce;
+      samples[samples_len++] = {float(p.x), float(p.y),
+                                float(max_force > 0.0 ? t.force / max_force : 1.0), t.timestamp};
+    }
+    if (live_ink_pressed) {
+      /* One source of predictions (gp-input's, `GHOST_PencilIOS.h`), kept while the ink is on:
+       * Blender's window px, y up, back to the view's points, y down. */
+      float xy[16][2], pressure[16];
+      double when[16];
+      const int n = GHOST_iosPencilPredicted(xy, pressure, when, 16);
+      GHOST_Rect bounds;
+      window->getClientBounds(bounds);
+      const float y_top = float(bounds.getHeight() - 1);
+      const float scale = float(window->getWindowScaleFactor()); /* (#scalePointToWindow.) */
+      for (int i = 0; i < n; i++) {
+        predicted[predicted_len++] = {
+            xy[i][0] / scale, (y_top - xy[i][1]) / scale, pressure[i], when[i]};
+      }
+    }
+  }
+  GHOST_iosLiveInkPencil(phase, samples, samples_len, predicted, predicted_len);
+}
+
 /* Override touch methods to capture the UITouch object. */
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
@@ -1822,6 +1937,15 @@ extern "C" bool GHOST_iosPencilBarrelSqueeze(CGPoint point, bool has_point, int 
   for (UITouch *touch in touches) {
     if (touch.type == UITouchTypePencil) {
       [self setCurrentPencilTouch:touch];
+      [self sk_pencilContactBegan:touch event:event]; /* -=S=- (gp-input, 12-10) */
+      /* -=S=- (gp-input, 12-11): a new contact: only its own predictions (none kept from the
+       * last stroke), and no hover. */
+      if (GHOST_iosPencilPredictedOn()) {
+        pencil_predict_last_time = touch.timestamp;
+        [self sk_pencilPredicted:touch event:event];
+      }
+      GHOST_iosPencilHoverSet(false, 0.0f, 0.0f);
+      live_ink_pencil(GHOST_LIVE_INK_DOWN, touch, event, window); /* -=S=- */
       break;
     }
   }
@@ -1882,6 +2006,244 @@ static bool pencil_touch_is_contact(UITouch *touch)
       @"TABLET: X:%f,Y:%f,P:%f", tablet_data.Xtilt, tablet_data.Ytilt, tablet_data.Pressure);
 }
 
+/* -=S=- (gp-input, 12-10): ink at touch-down (`GHOST_PencilIOS.h`, switch `gp_touchdown_ink`).
+ * In Grease Pencil's Draw Mode, where the input table says the Pencil's press paints
+ * (`pencil_down_view3d_paint`; `wm_window.cc` asks only there), the press
+ * goes when the Pencil touches the glass and each delivery's samples go as they come, as a
+ * desktop tablet's pen does; UIKit's drag (about 10 points on) and tap then send nothing more for
+ * that touch. The events are the ones the drag sent (the press where the tip landed, every
+ * sample in order with its own pressure and tilt, the release where it lifted): only when they
+ * go changes, and the press's pressure, which is the touch-down's own (the first sample of its
+ * delivery; a Pencil saying no force yet holds the press for its first sample with one). The
+ * drag's press carried the pressure of when UIKit knew the drag. Elsewhere, and with the switch
+ * off, as before. */
+
+/** -=S=- (gp-input, 12-10): handlePan's block, moved here unchanged, for the contact press too. */
+- (void)sk_pencilEndsFingerDrag
+{
+  /* The Pencil comes down into a finger's drag: that drag ends where it is (a pressed button
+   * is let go; an orbit just stops), and its later events are ignored. */
+  if (pan_action != GHOST_kIOSInputNone && pan_action != GHOST_kIOSInputPanOneFinger &&
+      pan_action != GHOST_kIOSInputCursorMove && pan_action != GHOST_kIOSInputRelativeMove &&
+      pan_action != GHOST_kIOSInputCursorDrag && pan_last_known)
+  {
+    UserInputEvent up_info(&pan_last_point, nullptr, nullptr, false);
+    up_info.add_event(UserInputEvent::EventTypes::LEFT_BUTTON_UP);
+    [self generateUserInputEvents:up_info];
+  }
+  pan_action = GHOST_kIOSInputNone;
+  pan_region_flags = 0;
+  pan_last_known = false;
+  finger_pan_live = false;
+  finger_pan_dropped = true;
+}
+
+/** The press is let go: where the Pencil lifted (\a has_point), else where it last was (a touch
+ * the system took away). The move goes only where it adds a place: a touch that never moved
+ * (a tap, a dot) lets go as a click does. */
+- (void)sk_pencilContactRelease:(BOOL)has_point at:(CGPoint)point
+{
+  if (!pencil_contact) {
+    return;
+  }
+  pencil_contact = false;
+  if (pencil_contact_held) {
+    /* No sample with a force came: a lift is still a tap (pressed with the pressure there now);
+     * a touch the system took away pressed nothing, so lets go of nothing. */
+    if (!has_point) {
+      pencil_contact_held = false;
+      pan_last_known = false;
+      pan_with_pencil = false;
+      pan_action = GHOST_kIOSInputNone;
+      [pencil_pan_gesture_recognizer takePencilSamples];
+      return;
+    }
+    [self updateTabletDataFromPencil];
+    [self sk_pencilContactPress:tablet_data.Pressure];
+  }
+  [self updateTabletDataFromPencil];
+  UserInputEvent up_info(has_point ? &point : &pan_last_point, nullptr, nullptr, true);
+  if (has_point && (pencil_contact_moved || !CGPointEqualToPoint(point, pan_last_point))) {
+    up_info.add_event(UserInputEvent::EventTypes::CURSOR_MOVE);
+  }
+  up_info.add_event(UserInputEvent::EventTypes::LEFT_BUTTON_UP);
+  [self generateUserInputEvents:up_info];
+  GHOST_iosPencilTouchdownCount(has_point ? "release" : "release_cancelled", 1);
+  pan_last_known = false;
+  pan_with_pencil = false;
+  pan_action = GHOST_kIOSInputNone;
+  [pencil_pan_gesture_recognizer takePencilSamples];
+}
+
+/** A Pencil touch began (the view's own touchesBegan): press now where its press paints. */
+/** The press is sent where the tip landed, with the pressure of \a pressure (and the tilt now). */
+- (void)sk_pencilContactPress:(float)pressure
+{
+  pencil_contact_held = false;
+  [self updateTabletDataFromPencil];
+  tablet_data.Pressure = pressure;
+  UserInputEvent press_info(&pan_start_point, nullptr, nullptr, true);
+  press_info.add_event(UserInputEvent::EventTypes::CURSOR_MOVE);
+  press_info.add_event(UserInputEvent::EventTypes::LEFT_BUTTON_DOWN);
+  [self generateUserInputEvents:press_info];
+  GHOST_iosPencilTouchdownCount("press", 1);
+}
+
+- (void)sk_pencilContactBegan:(UITouch *)touch event:(UIEvent *)event
+{
+  if (pencil_contact) {
+    /* The view never heard the last touch end (see #handleHover): let it go first. */
+    GHOST_iosPencilTouchdownCount("stale", 1);
+    [self sk_pencilContactRelease:NO at:CGPointZero];
+  }
+  pencil_contact_touch = false;
+  pencil_contact_moved = false;
+  pencil_contact_held = false;
+  if (!GHOST_iosPencilTouchdownInk() || !pencil_touch_is_contact(touch) ||
+      touch.phase != UITouchPhaseBegan || touch.view == nil || touch.window != self ||
+      pan_with_pencil)
+  {
+    return;
+  }
+  /* -=S=- (gp-input, 12-11, the editors' check): only a touch on the canvas view itself. One on
+   * another of the window's views (a native control's, an overlay's) takes the old path. */
+  if (touch.view != window->getView()) {
+    GHOST_iosPencilTouchdownCount("other_view", 1);
+    return;
+  }
+  /* A pie or a quick meter is open: it takes the Pencil. */
+  if (GHOST_iosNativeModal()) {
+    return;
+  }
+  CGPoint landed = [touch locationInView:window->getView()];
+  const CGPoint down = window->scalePointToWindow(landed);
+  if ([self inputAction:GHOST_kIOSGestureTouchDown pointer:GHOST_kIOSPointerPencil at:down] !=
+      GHOST_kIOSInputLeftDrag)
+  {
+    return;
+  }
+  if (finger_pan_live) {
+    [self sk_pencilEndsFingerDrag];
+  }
+  pencil_contact = true;
+  pencil_contact_touch = true;
+  pan_with_pencil = true;
+  pan_action = GHOST_kIOSInputLeftDrag;
+  pan_region_flags = 0;
+  pan_start_point = down;
+  pan_last_point = down;
+  pan_last_known = true;
+  /* The press's pressure is the touch-down's own: the first sample of this delivery (UIKit's
+   * touch can already be a later one). A Pencil that says no force yet holds the press until the
+   * first sample that does (a few ms on): a stroke never begins at a zero radius. */
+  UITouch *first = event ? [event coalescedTouchesForTouch:touch].firstObject : nil;
+  if (first == nil) {
+    first = touch;
+  }
+  const float force = first.maximumPossibleForce > 0.0 ?
+                          float(first.force / first.maximumPossibleForce) :
+                          -1.0f;
+  GHOST_iosPencilTouchdownForce(force);
+  if (force == 0.0f) {
+    pencil_contact_held = true;
+    GHOST_iosPencilTouchdownCount("held", 1);
+    return;
+  }
+  [self updateTabletDataFromPencil];
+  [self sk_pencilContactPress:(force > 0.0f ? force : tablet_data.Pressure)];
+}
+
+/** The pressed Pencil moved (the view's own touchesMoved): this delivery's samples, in order,
+ * each with its own pressure and tilt; the newest with the touch's (as the drag sent them). */
+- (void)sk_pencilContactMoved:(UITouch *)touch event:(UIEvent *)event
+{
+  NSArray<UITouch *> *samples = event ? [event coalescedTouchesForTouch:touch] : nil;
+  if (samples.count == 0) {
+    samples = @[ touch ];
+  }
+  if (pencil_contact_held) {
+    /* The first sample with a force gives the held press its pressure (the last, if none). */
+    UITouch *pressed = samples.lastObject;
+    for (UITouch *sample in samples) {
+      if (sample.maximumPossibleForce > 0.0 && sample.force > 0.0) {
+        pressed = sample;
+        break;
+      }
+    }
+    [self sk_pencilContactPress:(pressed.maximumPossibleForce > 0.0 ?
+                                     float(pressed.force / pressed.maximumPossibleForce) :
+                                     0.0f)];
+  }
+  [self sendPencilSamples:samples];
+  CGPoint newest = [samples.lastObject locationInView:window->getView()];
+  CGPoint point = window->scalePointToWindow(newest);
+  UserInputEvent move_info(&point, nullptr, nullptr, true);
+  move_info.add_event(UserInputEvent::EventTypes::CURSOR_MOVE);
+  [self generateUserInputEvents:move_info];
+  GHOST_iosPerfPencilMoves(1);
+  pan_last_point = point;
+  pencil_contact_moved = true;
+  /* The drag recognizer's copy of the same samples (it got the touches first). */
+  [pencil_pan_gesture_recognizer takePencilSamples];
+  if (pencil_pan_gesture_recognizer.state == UIGestureRecognizerStatePossible) {
+    GHOST_iosPencilTouchdownCount("moves", int(samples.count));
+  }
+}
+
+/* -=S=- (gp-input, 12-10): UIKit's predicted samples of this delivery, for the predicted tip and
+ * the live ink (`GHOST_PencilIOS.h`, #GHOST_iosPencilPredicted), in window pixels; kept while
+ * `gp_predicted_tip` or `gp_live_ink` is on. The bench's made-up touches have none: its stand-in
+ * carries the delivery's last motion on. */
+- (void)sk_pencilPredicted:(UITouch *)touch event:(UIEvent *)event
+{
+  float xy[16][2];
+  float pressure[16];
+  double when[16];
+  int n = 0;
+  /* Blender's window pixels, y up (as `wm_cursor_position_from_ghost_client_coords`). */
+  GHOST_Rect bounds;
+  window->getClientBounds(bounds);
+  const float y_top = float(bounds.getHeight() - 1);
+  NSArray<UITouch *> *predicted = event ? [event predictedTouchesForTouch:touch] : nil;
+  for (UITouch *t in predicted) {
+    if (n == 16) {
+      break;
+    }
+    CGPoint v = [t locationInView:window->getView()];
+    const CGPoint w = window->scalePointToWindow(v);
+    xy[n][0] = float(w.x);
+    xy[n][1] = y_top - float(w.y);
+    pressure[n] = (t.maximumPossibleForce > 0.0) ? float(t.force / t.maximumPossibleForce) :
+                                                    float(tablet_data.Pressure);
+    when[n] = t.timestamp;
+    n++;
+  }
+  double step = 0.0;
+  const int bench = GHOST_iosPencilPredictedBenchCount(&step);
+  if (n == 0 && bench > 0) {
+    NSArray<UITouch *> *coalesced = event ? [event coalescedTouchesForTouch:touch] : nil;
+    UITouch *last = coalesced.count ? coalesced.lastObject : touch;
+    CGPoint lv = [last locationInView:window->getView()];
+    CGPoint pv = [last previousLocationInView:window->getView()];
+    const CGPoint l = window->scalePointToWindow(lv);
+    const CGPoint q = window->scalePointToWindow(pv);
+    /* One sample's step (l - q) over one sample's time: the last two coalesced samples' (the
+     * editors' note, 12-11: the whole delivery's time under-predicted by its sample count). */
+    const double before = coalesced.count >= 2 ? coalesced[coalesced.count - 2].timestamp :
+                                                 pencil_predict_last_time;
+    const double dt = std::max(1e-3, last.timestamp - before);
+    pencil_predict_last_time = last.timestamp;
+    for (int i = 0; i < bench && n < 16; i++, n++) {
+      const double k = (i + 1) * step / dt;
+      xy[n][0] = float(l.x + (l.x - q.x) * k);
+      xy[n][1] = y_top - float(l.y + (l.y - q.y) * k);
+      pressure[n] = float(tablet_data.Pressure);
+      when[n] = last.timestamp + (i + 1) * step;
+    }
+  }
+  GHOST_iosPencilPredictedSet(xy, pressure, when, n);
+}
+
 /* Recognizers get each touch before they begin, while the view's #touchesBegan can be held back
  * (the multi-finger taps delay it). Note the Apple Pencil here so a Pencil drag is never taken
  * for a finger: the Pencil sculpts, paints, selects and moves; only fingers navigate. */
@@ -1913,10 +2275,17 @@ static bool pencil_touch_is_contact(UITouch *touch)
        shouldReceiveTouch:(UITouch *)touch
 {
   if (pencil_touch_is_contact(touch)) {
+    /* -=S=- (gp-input, 12-10): a press sent at contact by a touch the view never heard end is
+     * let go before this one (see #handleHover). */
+    if (pencil_contact && touch.phase == UITouchPhaseBegan && touch != current_pencil_touch) {
+      GHOST_iosPencilTouchdownCount("stale", 1);
+      [self sk_pencilContactRelease:NO at:CGPointZero];
+    }
     g_pencil_seen = true;
     [self setCurrentPencilTouch:touch];
     [self updateTabletDataFromPencil];
     if (touch.phase == UITouchPhaseBegan) {
+      pencil_contact_touch = false; /* -=S=- (gp-input): until the view's touchesBegan says. */
       pencil_down_known = touch.view != nil;
       if (pencil_down_known) {
         CGPoint down = [touch locationInView:window->getView()];
@@ -2026,6 +2395,13 @@ static bool pencil_touch_is_contact(UITouch *touch)
       [self setCurrentPencilTouch:touch];
       [self updateTabletDataFromPencil];
       GHOST_iosNativeUISetPencilPoint([touch locationInView:window->getView()]);
+      if (pencil_contact) {
+        [self sk_pencilContactMoved:touch event:event]; /* -=S=- (gp-input, 12-10) */
+      }
+      if (GHOST_iosPencilPredictedOn()) {
+        [self sk_pencilPredicted:touch event:event]; /* -=S=- (gp-input, 12-10) */
+      }
+      live_ink_pencil(GHOST_LIVE_INK_MOVE, touch, event, window); /* -=S=- */
       break;
     }
   }
@@ -2069,6 +2445,20 @@ static bool pencil_touch_is_contact(UITouch *touch)
   for (UITouch *touch in touches) {
     if (touch.type == UITouchTypePencil) {
       pencil_lift_time = [[NSProcessInfo processInfo] systemUptime]; /* (#handleLongPress.) */
+      if (touch == current_pencil_touch || current_pencil_touch == nil) {
+        live_ink_pencil(GHOST_LIVE_INK_UP, touch, event, window); /* -=S=- */
+      }
+      if (GHOST_iosPencilPredictedOn()) {
+        GHOST_iosPencilPredictedSet(nullptr, nullptr, nullptr, 0); /* -=S=- (gp-input) */
+      }
+      /* -=S=- (gp-input, 12-10): a press sent at contact is let go where the Pencil lifted. */
+      if (pencil_contact && (touch == current_pencil_touch || current_pencil_touch == nil)) {
+        CGPoint lifted = touch.view != nil ? [touch locationInView:window->getView()] :
+                                             CGPointZero;
+        [self sk_pencilContactRelease:(touch.view != nil)
+                                   at:window->scalePointToWindow(lifted)];
+      }
+      GHOST_iosPencilTouches(touch, event, self, 'e'); /* -=S=- */
     }
   }
   if (current_pencil_touch == nil || [touches containsObject:current_pencil_touch]) {
@@ -2088,6 +2478,17 @@ static bool pencil_touch_is_contact(UITouch *touch)
   for (UITouch *touch in touches) {
     if (touch.type == UITouchTypePencil) {
       pencil_lift_time = [[NSProcessInfo processInfo] systemUptime];
+      if (touch == current_pencil_touch || current_pencil_touch == nil) {
+        live_ink_pencil(GHOST_LIVE_INK_CANCEL, touch, event, window); /* -=S=- */
+      }
+      if (GHOST_iosPencilPredictedOn()) {
+        GHOST_iosPencilPredictedSet(nullptr, nullptr, nullptr, 0); /* -=S=- (gp-input) */
+      }
+      /* -=S=- (gp-input, 12-10): taken away: let go where it last was. */
+      if (pencil_contact && (touch == current_pencil_touch || current_pencil_touch == nil)) {
+        [self sk_pencilContactRelease:NO at:CGPointZero];
+      }
+      GHOST_iosPencilTouches(touch, event, self, 'x'); /* -=S=- */
     }
   }
   if (current_pencil_touch != nil && ![touches containsObject:current_pencil_touch]) {
@@ -2099,6 +2500,10 @@ static bool pencil_touch_is_contact(UITouch *touch)
 
 - (void)handleTap:(GHOSTUITapGestureRecognizer *)sender
 {
+  /* -=S=- (gp-input, 12-10): the Pencil pressed at contact; its lift is the release. */
+  if (sender == pencil_tap_gesture_recognizer && pencil_contact_touch) {
+    return;
+  }
   CGPoint touch_point = [sender getScaledTouchPoint:window];
   /* -=S=- (12-08): by whose recognizer it is. A remembered Pencil touch made a finger's (a palm's)
    * tap the Pencil's click: a dot where the palm touched. And a finger's tap while the Pencil is
@@ -2270,9 +2675,7 @@ static bool pencil_touch_is_contact(UITouch *touch)
   }
 
   CGPoint touch_point = [sender locationInView:window->getView()];
-  CGFloat scale = [window->getView() contentScaleFactor];
-  touch_point.x *= scale;
-  touch_point.y *= scale;
+  touch_point = window->scalePointToWindow(touch_point); /* -=S=- (issue 34) */
 
   [self sendTwoFingerTapAt:touch_point];
 }
@@ -2305,9 +2708,7 @@ static bool pencil_touch_is_contact(UITouch *touch)
   }
 
   CGPoint touch_point = [sender locationInView:window->getView()];
-  CGFloat scale = [window->getView() contentScaleFactor];
-  touch_point.x *= scale;
-  touch_point.y *= scale;
+  touch_point = window->scalePointToWindow(touch_point); /* -=S=- (issue 34) */
 
   [self sendThreeFingerTapAt:touch_point];
 }
@@ -2330,9 +2731,7 @@ static bool pencil_touch_is_contact(UITouch *touch)
   }
 
   CGPoint touch_point = [sender locationInView:window->getView()];
-  CGFloat scale = [window->getView() contentScaleFactor];
-  touch_point.x *= scale;
-  touch_point.y *= scale;
+  touch_point = window->scalePointToWindow(touch_point); /* -=S=- (issue 34) */
 
   if ([self inputAction:GHOST_kIOSGestureFourFingerTap pointer:GHOST_kIOSPointerFinger at:touch_point] !=
       GHOST_kIOSInputFourFingerTap)
@@ -2379,6 +2778,24 @@ static bool pencil_touch_is_contact(UITouch *touch)
   const bool sender_ending = sender.state == UIGestureRecognizerStateEnded ||
                              sender.state == UIGestureRecognizerStateCancelled ||
                              sender.state == UIGestureRecognizerStateFailed;
+  /* -=S=- (gp-input, 12-10): the Pencil pressed at contact (#sk_pencilContactBegan): its samples
+   * went as they came; the drag only lets go, if the lift reaches it first. */
+  if (sender_is_pencil && pencil_contact_touch) {
+    [sender takePencilSamples];
+    if (sender.state == UIGestureRecognizerStateBegan) {
+      pan_began_this_touch = true;
+    }
+    if (sender_ending) {
+      if (sender.state == UIGestureRecognizerStateEnded) {
+        [self sk_pencilContactRelease:YES at:[sender getScaledTouchPoint:window]];
+      }
+      else {
+        [self sk_pencilContactRelease:NO at:CGPointZero];
+      }
+      pan_with_pencil = false;
+    }
+    return;
+  }
   if (!sender_is_pencil) {
     if (sender.state == UIGestureRecognizerStateBegan) {
       finger_pan_dropped = [self pencilIsDown] || pan_with_pencil;
@@ -2396,21 +2813,7 @@ static bool pencil_touch_is_contact(UITouch *touch)
     }
   }
   else if (sender.state == UIGestureRecognizerStateBegan && finger_pan_live) {
-    /* The Pencil comes down into a finger's drag: that drag ends where it is (a pressed button
-     * is let go; an orbit just stops), and its later events are ignored. */
-    if (pan_action != GHOST_kIOSInputNone && pan_action != GHOST_kIOSInputPanOneFinger &&
-        pan_action != GHOST_kIOSInputCursorMove && pan_action != GHOST_kIOSInputRelativeMove &&
-        pan_action != GHOST_kIOSInputCursorDrag && pan_last_known)
-    {
-      UserInputEvent up_info(&pan_last_point, nullptr, nullptr, false);
-      up_info.add_event(UserInputEvent::EventTypes::LEFT_BUTTON_UP);
-      [self generateUserInputEvents:up_info];
-    }
-    pan_action = GHOST_kIOSInputNone;
-    pan_region_flags = 0;
-    pan_last_known = false;
-    finger_pan_live = false;
-    finger_pan_dropped = true;
+    [self sk_pencilEndsFingerDrag]; /* -=S=- (gp-input, 12-10: the block moved, unchanged) */
   }
   CGPoint touch_point = [sender getScaledTouchPoint:window];
   CGPoint translation = [sender getScaledTranslation:window];
@@ -2805,6 +3208,24 @@ static bool pencil_touch_is_contact(UITouch *touch)
 - (void)handleHover:(GHOSTUIHoverGestureRecognizer *)sender
 {
   GHOST_iosPerfWake();
+  /* -=S=- (gp-input, 12-10): the hover is over (#GHOST_iosPencilHovering). */
+  if (sender.state != UIGestureRecognizerStateBegan &&
+      sender.state != UIGestureRecognizerStateChanged)
+  {
+    GHOST_iosPencilHoverSet(false, 0.0f, 0.0f);
+    /* -=S=- (12-16): the Pencil left the glass's reach with a squeeze's button held: it goes up
+     * (none stays down with no Pencil to move it). The hover also ends as the tip lands, which
+     * keeps the button down (the drag goes on under the tip), so this waits a moment for the
+     * touch or a new hover. */
+    if (squeeze_button_down) {
+      GHOSTUIWindow *window_view = self; /* Kept by the block for its moment. */
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(0.15 * NSEC_PER_SEC)),
+                     dispatch_get_main_queue(),
+                     ^{
+                       [window_view squeezeButtonReleaseIfAway];
+                     });
+    }
+  }
   if (sender.state == UIGestureRecognizerStateBegan) {
     GHOST_iosSharitFrameInputBegin(); /* SHARiT's frame: the wake frame (viewport session). */
   }
@@ -2816,9 +3237,16 @@ static bool pencil_touch_is_contact(UITouch *touch)
    * Pencil touch ended (after some strokes, after a native menu took the Pencil), and a
    * remembered touch that is over must never stop hovering. */
   if (current_pencil_touch != nil && !pencil_touch_is_contact(current_pencil_touch)) {
+    /* -=S=- (gp-input, 12-10): a press sent at contact is let go where it last was. */
+    if (pencil_contact) {
+      GHOST_iosPencilTouchdownCount("stale", 1);
+      [self sk_pencilContactRelease:NO at:CGPointZero];
+    }
     [self setCurrentPencilTouch:nil];
   }
-  if (pan_with_pencil && pencil_pan_gesture_recognizer.state != UIGestureRecognizerStateBegan &&
+  /* -=S=- (gp-input, 12-10): not a press sent at contact (its drag is not known yet). */
+  if (pan_with_pencil && !pencil_contact &&
+      pencil_pan_gesture_recognizer.state != UIGestureRecognizerStateBegan &&
       pencil_pan_gesture_recognizer.state != UIGestureRecognizerStateChanged)
   {
     pan_with_pencil = false;
@@ -2863,6 +3291,17 @@ static bool pencil_touch_is_contact(UITouch *touch)
     /* Where the Pencil is, for native controls that open at it (quick sliders). */
     GHOST_iosNativeUISetPencilPoint([sender locationInView:window->getView()]);
     CGPoint hover_point = [sender getScaledTouchPoint:window];
+    /* -=S=- (gp-input, 12-10): where the Pencil hovers (#GHOST_iosPencilHovering): the
+     * Pencil's own hover only (a pointer's has no height). */
+    bool pencil_hover = false;
+    if (@available(iOS 16.1, *)) {
+      pencil_hover = sender.zOffset > 0.0;
+    }
+    GHOST_Rect hover_bounds;
+    window->getClientBounds(hover_bounds);
+    GHOST_iosPencilHoverSet(pencil_hover,
+                            float(hover_point.x),
+                            float(hover_bounds.getHeight() - 1) - float(hover_point.y));
     /* Add cursor move event. */
     UserInputEvent event_info(&hover_point, nullptr, nullptr, true);
     event_info.touch_flags = GHOST_kIOSTouchHover;
@@ -2990,13 +3429,88 @@ static bool pencil_touch_is_contact(UITouch *touch)
   if (window == nullptr) {
     return NO; /* Its window has closed (#windowIOSWillClose). */
   }
-  const int action = [self inputAction:GHOST_kIOSGestureBarrelSqueeze
+  /* The table is asked when the squeeze begins; its later phases do what that answer said. */
+  if (phase == 0 || squeeze_action == GHOST_kIOSInputNone) {
+    if (squeeze_button_down) {
+      [self squeezeButtonRelease]; /* A squeeze whose end never came. */
+    }
+    squeeze_action = [self inputAction:GHOST_kIOSGestureBarrelSqueeze
                                pointer:GHOST_kIOSPointerPencil
-                                    at:has_point ? window->scalePointToWindow(point) : CGPointZero];
+                                    at:has_point ? window->scalePointToWindow(point) :
+                                                   CGPointZero];
+    if (phase != 0 && (squeeze_action == GHOST_kIOSInputMiddleButton ||
+                       squeeze_action == GHOST_kIOSInputRightButton))
+    {
+      squeeze_action = GHOST_kIOSInputNone; /* A button goes down only as a squeeze begins. */
+    }
+  }
+  const int action = squeeze_action;
+  if (phase >= 2) {
+    squeeze_action = GHOST_kIOSInputNone;
+  }
+  if (action == GHOST_kIOSInputMiddleButton || action == GHOST_kIOSInputRightButton) {
+    /* -=S=- (12-16): Shift or Ctrl and the squeeze: the button goes down where the Pencil
+     * hovers, the hover moves the cursor while it is held (#handleHover), and the squeeze's end
+     * lets it go. */
+    CGPoint at = has_point ? window->scalePointToWindow(point) : CGPointZero;
+    if (phase == 0) {
+      UserInputEvent event_info(has_point ? &at : nullptr, nullptr, nullptr, true);
+      event_info.touch_flags = GHOST_kIOSTouchSqueeze;
+      if (has_point) {
+        event_info.add_event(UserInputEvent::EventTypes::CURSOR_MOVE);
+      }
+      event_info.add_event(action == GHOST_kIOSInputMiddleButton ?
+                               UserInputEvent::EventTypes::MIDDLE_BUTTON_DOWN :
+                               UserInputEvent::EventTypes::RIGHT_BUTTON_DOWN);
+      squeeze_button_down = true;
+      g_squeeze_button_held = true;
+      squeeze_button_middle = action == GHOST_kIOSInputMiddleButton;
+      [self generateUserInputEvents:event_info];
+    }
+    else if (phase == 1) {
+      if (has_point && squeeze_button_down && current_pencil_touch == nil) {
+        UserInputEvent event_info(&at, nullptr, nullptr, true);
+        event_info.touch_flags = GHOST_kIOSTouchHover;
+        event_info.add_event(UserInputEvent::EventTypes::CURSOR_MOVE);
+        [self generateUserInputEvents:event_info];
+      }
+    }
+    else {
+      [self squeezeButtonRelease];
+    }
+    return YES;
+  }
   if (action == GHOST_kIOSInputPie) {
     GHOST_iosPencilSqueeze(point, has_point, phase);
   }
   return GHOST_iosPieSystemActive();
+}
+
+/** -=S=- (12-16): the squeeze's button goes up if the Pencil neither hovers nor touches. */
+- (void)squeezeButtonReleaseIfAway
+{
+  const UIGestureRecognizerState hover = hover_gesture_recognizer.state;
+  if (current_pencil_touch != nil || hover == UIGestureRecognizerStateBegan ||
+      hover == UIGestureRecognizerStateChanged)
+  {
+    return;
+  }
+  [self squeezeButtonRelease];
+}
+
+/** -=S=- (12-16): the button the squeeze holds goes up where the cursor is. */
+- (void)squeezeButtonRelease
+{
+  if (!squeeze_button_down) {
+    return;
+  }
+  squeeze_button_down = false;
+  g_squeeze_button_held = false;
+  UserInputEvent event_info(nullptr, nullptr, nullptr, true);
+  event_info.touch_flags = GHOST_kIOSTouchSqueeze;
+  event_info.add_event(squeeze_button_middle ? UserInputEvent::EventTypes::MIDDLE_BUTTON_UP :
+                                               UserInputEvent::EventTypes::RIGHT_BUTTON_UP);
+  [self generateUserInputEvents:event_info];
 }
 
 - (void)pencilInteractionDidTap:(UIPencilInteraction *)interaction
@@ -4908,9 +5422,44 @@ CGSize GHOST_WindowIOS::getNativeWindowSize()
   return metal_view_.drawableSize;
 }
 
+/* -=S=- (editors, 12-14: GitHub issue 34) The window's pixels per point: Blender's pixels are the
+ * Metal drawable's, so a point is drawable width / view width of them. The one scale for every
+ * point -> pixel turn (#scalePointToWindow, the taps, the haptics, the text fields). It was the
+ * screen's `scale`, which is the drawable's only while the view's content scale is the screen's:
+ * under Display Zoom ("More Space") the drawable follows the screen's native pixels instead, and
+ * every touch in the 3D view landed off by their ratio, growing from the top left (the node canvas
+ * measured its own ratio and was right). */
 float GHOST_WindowIOS::getWindowScaleFactor()
 {
+  if (metal_view_ != nil) {
+    const CGFloat points = metal_view_.bounds.size.width;
+    const CGFloat pixels = metal_view_.drawableSize.width;
+    if (points > 0.0 && pixels > 0.0) {
+      return float(pixels / points);
+    }
+    if (metal_view_.contentScaleFactor > 0.0) {
+      return float(metal_view_.contentScaleFactor);
+    }
+  }
   return [[UIScreen mainScreen] scale];
+}
+
+/* -=S=- (editors, 12-14: issue 34) Development: the view's content scale set apart from the
+ * screen's (0: the screen's again), so the bench has the Display Zoom case: the drawable's pixels
+ * per point no longer the screen's scale. */
+extern "C" void GHOST_iosBenchViewScale(void *ghost_window, float scale)
+{
+  GHOST_WindowIOS *window = static_cast<GHOST_WindowIOS *>(
+      static_cast<GHOST_IWindow *>(ghost_window));
+  if (window == nullptr || window->getView() == nil) {
+    return;
+  }
+  UIView *view = window->getView();
+  const CGFloat s = scale > 0.0f ? CGFloat(scale) : [UIScreen mainScreen].scale;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    view.contentScaleFactor = s;
+    [view setNeedsLayout];
+  });
 }
 
 /* -=S=- (editors, 12-09): window pixels per point, as #scalePointToWindow turns a touch's points
@@ -4919,7 +5468,7 @@ extern "C" float GHOST_iosPixelsPerPoint(void *ghost_window)
 {
   GHOST_WindowIOS *window = static_cast<GHOST_WindowIOS *>(
       static_cast<GHOST_IWindow *>(ghost_window));
-  return window ? float([window->getView() contentScaleFactor]) : 1.0f;
+  return window ? window->getWindowScaleFactor() : 1.0f; /* (issue 34: the one scale.) */
 }
 
 /* Indicate that we want this window to be the next active one. */

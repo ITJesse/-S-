@@ -33,6 +33,7 @@
 #import <UIKit/UIKit.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <cmath>
@@ -417,17 +418,24 @@ static NSString *ns(const std::string &s)
   if (!(self = [super initWithFrame:frame])) {
     return nil;
   }
+  /* -=S=- (editors, 12-15, issue 11) The tree part in a holder that cuts it: scrolled sideways
+   * (#scrollX) it goes under the row's left end and stops at the right-hand columns. It takes no
+   * touch (the row's taps are the list's). */
+  _tree = [[UIView alloc] init];
+  _tree.clipsToBounds = YES;
+  _tree.userInteractionEnabled = NO;
+  [self addSubview:_tree];
   _chevron = [[UIImageView alloc] init];
   _chevron.contentMode = UIViewContentModeCenter;
   _chevron.tintColor = SKTheme.labelSecondary;
-  [self addSubview:_chevron];
+  [_tree addSubview:_chevron];
   _icon = [[UIImageView alloc] init];
   _icon.contentMode = UIViewContentModeCenter;
-  [self addSubview:_icon];
+  [_tree addSubview:_icon];
   _name = [[UILabel alloc] init];
   _name.textColor = SKTheme.labelPrimary;
   _name.lineBreakMode = NSLineBreakByTruncatingTail;
-  [self addSubview:_name];
+  [_tree addSubview:_name];
   _eye = [SKToggleButton buttonWithTitle:nil icon:@"HIDE_OFF" style:SKButtonStyleBareIcon];
   _eye.onIcon = @"HIDE_ON";
   _eye.tintsWhenOn = NO;
@@ -462,6 +470,21 @@ static NSString *ns(const std::string &s)
   return self;
 }
 
++ (CGFloat)nameStartForDepth:(int)depth modeColumn:(BOOL)mode traits:(UITraitCollection *)traits
+{
+  const CGFloat icon = [SHOutlinerRowView iconSizeForTraits:traits];
+  const CGFloat indent = [SHOutlinerRowView indentForTraits:traits];
+  return 6.0 + depth * indent + (mode ? icon + 8.0 : 0.0) + icon + 2.0 + icon + 10.0;
+}
+
+- (void)setScrollX:(CGFloat)x
+{
+  if (_scrollX != x) {
+    _scrollX = x;
+    [self setNeedsLayout];
+  }
+}
+
 - (void)layoutSubviews
 {
   [super layoutSubviews];
@@ -469,21 +492,27 @@ static NSString *ns(const std::string &s)
   const CGFloat h = self.bounds.size.height;
   const CGFloat icon = [SHOutlinerRowView iconSizeForTraits:traits];
   const CGFloat indent = [SHOutlinerRowView indentForTraits:traits];
-  CGFloat x = 6.0 + _depth * indent;
-  /* The mode column (Blender's, at the left) before the tree. */
+  /* The mode column (Blender's, at the left) before the tree; it stays when the list is scrolled
+   * sideways, the tree part (in #tree, from `tree_x`) goes under it. */
   _modeButton.frame = CGRectMake(2.0, 0.0, _hasModeColumn ? icon + 8.0 : 0.0, h);
+  const CGFloat tree_x = _hasModeColumn ? 2.0 + icon + 8.0 : 0.0;
+  /* (In the holder's own space: `x` is where it would be in the row, less the holder's start
+   * and the sideways scroll.) */
+  const CGFloat shift = -tree_x - _scrollX;
+  CGFloat x = 6.0 + _depth * indent;
   if (_hasModeColumn) {
     x += icon + 8.0;
   }
-  _chevron.frame = CGRectMake(x, 0.0, icon, h);
+  _chevron.frame = CGRectMake(x + shift, 0.0, icon, h);
   x += icon + 2.0;
   if (_largeIconSize > 0.0) {
     /* A picture: square, in the middle of the row's height. */
-    _icon.frame = CGRectMake(x, (h - _largeIconSize) * 0.5, _largeIconSize, _largeIconSize);
+    _icon.frame = CGRectMake(x + shift, (h - _largeIconSize) * 0.5, _largeIconSize,
+                             _largeIconSize);
     x += _largeIconSize + 10.0;
   }
   else {
-    _icon.frame = CGRectMake(x, 0.0, icon + 4.0, h);
+    _icon.frame = CGRectMake(x + shift, 0.0, icon + 4.0, h);
     x += icon + 10.0;
   }
   /* View Layer's right columns, each in its slot (1: the rightmost), as Blender lays them out. */
@@ -511,7 +540,11 @@ static NSString *ns(const std::string &s)
                                    CGRectMake(right + col, 0.0, 28.0, h);
   const CGFloat warn_w = _warn.hidden ? 0.0 : col;
   _warn.frame = CGRectMake(right - warn_w, 0.0, warn_w, h);
-  _name.frame = CGRectMake(x, 0.0, MAX(0.0, right - warn_w - x - 4.0), h);
+  /* The tree part ends where the name ended; the name has what is left of it (scrolled
+   * sideways it starts further left and so has more). */
+  const CGFloat tree_right = right - warn_w - 4.0;
+  _tree.frame = CGRectMake(tree_x, 0.0, MAX(0.0, tree_right - tree_x), h);
+  _name.frame = CGRectMake(x + shift, 0.0, MAX(0.0, tree_right - (x - _scrollX)), h);
 }
 
 @end
@@ -556,6 +589,8 @@ static NSString *const k_outliner_scale_key = @"sharit.outliner.scale";
   BOOL _searching;
   /** After the search closes: scroll to the row picked while searching. */
   BOOL _scroll_to_active;
+  /** -=S=- (editors, 12-15, issue 11) What the widest row needs across (#sk_contentWidth). */
+  CGFloat _content_width;
 }
 
 static constexpr CGFloat k_outliner_header = 44.0;
@@ -581,6 +616,10 @@ static constexpr CGFloat k_header_glyph = 26.0;
   _scroll.delegate = self;
   _scroll.alwaysBounceVertical = YES;
   _scroll.showsVerticalScrollIndicator = YES;
+  /* -=S=- (editors, 12-15, issue 11) Sideways too, when a row needs more than the list is wide:
+   * one way at a time, so a scroll down a long list does not drift sideways. */
+  _scroll.directionalLockEnabled = YES;
+  _scroll.showsHorizontalScrollIndicator = YES;
   _scroll.accessibilityLabel = @"Outliner";
   [self addSubview:_scroll];
   sharit_host_clip(self, _scroll);
@@ -1082,10 +1121,85 @@ static std::vector<EnumPropertyItem> space_enum_items(SpaceOutliner *so, const c
   }
 }
 
+/** -=S=- (editors, 12-15, GitHub issue 11) What the widest row needs across: where its name
+ * starts, its name's width and what stands right of it. Blender's Outliner scrolls sideways to a
+ * long name with its columns kept in place; so does this list (the rows stay as wide as the list
+ * and in sight, their tree part moves: `SHOutlinerRowView.scrollX`). Names are measured only for
+ * the rows that may be the widest (by their length), so a list of thousands costs no more. */
+- (CGFloat)sk_contentWidth
+{
+  UITraitCollection *traits = self.traitCollection;
+  UIFont *font = [SHOutlinerRowView fontForTraits:traits];
+  const CGFloat h = _row_height;
+  const CGFloat slot_w = MAX(h, 32.0);
+  const CGFloat per_char = font.pointSize * 0.5;
+  const auto fixed = [&](const OutRow &row) {
+    bool mode = false;
+    for (const OutRow::Column &col : row.columns) {
+      mode |= col.slot == 0;
+    }
+    const CGFloat left = [SHOutlinerRowView nameStartForDepth:row.depth
+                                                   modeColumn:mode
+                                                       traits:traits];
+    const CGFloat eye_w = (row.has_eye ? slot_w : 0.0) + _rightColumns * slot_w;
+    const CGFloat users_w = row.has_users ? (row.users_count_only ? slot_w : slot_w + 28.0) : 0.0;
+    const CGFloat warn_w = row.warning.empty() ? 0.0 : slot_w;
+    return left + 4.0 + warn_w + users_w + eye_w + 4.0 + 8.0; /* (8: the row's own margins.) */
+  };
+  /* The few rows that look widest by an estimate, then those measured. */
+  constexpr int k_measured = 6;
+  std::array<std::pair<CGFloat, size_t>, k_measured> widest;
+  widest.fill({0.0, size_t(-1)});
+  for (size_t i = 0; i < _rows.size(); i++) {
+    const CGFloat estimate = fixed(_rows[i]) + per_char * CGFloat(_rows[i].name.size());
+    if (estimate > widest.back().first) {
+      widest.back() = {estimate, i};
+      std::sort(widest.begin(), widest.end(), [](const auto &a, const auto &b) {
+        return a.first > b.first;
+      });
+    }
+  }
+  CGFloat width = 0.0;
+  for (const auto &[estimate, i] : widest) {
+    if (i == size_t(-1)) {
+      continue;
+    }
+    const CGFloat name_w = ceil(
+        [ns(_rows[i].name) sizeWithAttributes:@{NSFontAttributeName : font}].width);
+    width = MAX(width, fixed(_rows[i]) + name_w);
+  }
+  return width;
+}
+
+/** The list's content: as wide as the list, or as its widest row needs. */
+- (void)sk_setContentSize
+{
+  const CGFloat list_w = _scroll.bounds.size.width;
+  /* (A point or two over is not worth a scroll.) */
+  const CGFloat width = _content_width > list_w + 2.0 ? _content_width : list_w;
+  const CGSize size = CGSizeMake(width, _row_height * _rows.size() + 12.0);
+  if (!CGSizeEqualToSize(_scroll.contentSize, size)) {
+    _scroll.contentSize = size;
+  }
+  /* (Narrower rows now: not left scrolled past them.) */
+  const CGFloat max_x = MAX(0.0, width - list_w);
+  if (_scroll.contentOffset.x > max_x && !_scroll.isDragging && !_scroll.isDecelerating) {
+    _scroll.contentOffset = CGPointMake(max_x, _scroll.contentOffset.y);
+  }
+}
+
+- (void)sk_scrollToLeftEdge
+{
+  if (_scroll.contentOffset.x != 0.0) {
+    _scroll.contentOffset = CGPointMake(0.0, _scroll.contentOffset.y);
+  }
+}
+
 - (void)sk_reload
 {
   _row_height = [SKTheme rowHeightForTraits:self.traitCollection];
-  _scroll.contentSize = CGSizeMake(_scroll.bounds.size.width, _row_height * _rows.size() + 12.0);
+  _content_width = [self sk_contentWidth];
+  [self sk_setContentSize];
   for (SHOutlinerRowView *v in _visible.allValues) {
     v.hidden = YES;
     [_pool addObject:v];
@@ -1103,7 +1217,7 @@ static std::vector<EnumPropertyItem> space_enum_items(SpaceOutliner *so, const c
 {
   [super layoutSubviews];
   [self sk_layoutHeader];
-  _scroll.contentSize = CGSizeMake(_scroll.bounds.size.width, _row_height * _rows.size() + 12.0);
+  [self sk_setContentSize];
   [self sk_layoutVisibleRows];
 }
 
@@ -1160,6 +1274,18 @@ static std::vector<EnumPropertyItem> space_enum_items(SpaceOutliner *so, const c
     }
     [self sk_configure:v row:i font:font iconSize:icon_size];
     _visible[@(i)] = v;
+  }
+  /* -=S=- (editors, 12-15, issue 11) Scrolled sideways, each row stays in sight, as wide as the
+   * list, and its tree part moves (the right-hand columns stay put). */
+  const CGFloat offset_x = MAX(0.0, MIN(_scroll.contentOffset.x,
+                                        _scroll.contentSize.width - _scroll.bounds.size.width));
+  for (SHOutlinerRowView *v in _visible.allValues) {
+    CGRect frame = v.frame;
+    if (frame.origin.x != 4.0 + offset_x) {
+      frame.origin.x = 4.0 + offset_x;
+      v.frame = frame;
+    }
+    v.scrollX = offset_x;
   }
   const double ms =
       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -1326,7 +1452,10 @@ static std::vector<EnumPropertyItem> space_enum_items(SpaceOutliner *so, const c
   }
   _rename_row = i;
   _rename_id = _rows[size_t(i)].id;
-  _rename = [[UITextField alloc] initWithFrame:[_scroll convertRect:v.name.frame fromView:v]];
+  /* (The name's part that is in sight: it is in the row's tree holder, which cuts it.) */
+  const CGRect name_shown = CGRectIntersection([_scroll convertRect:v.name.frame fromView:v.tree],
+                                               [_scroll convertRect:v.tree.bounds fromView:v.tree]);
+  _rename = [[UITextField alloc] initWithFrame:name_shown];
   _rename.text = ns(_rows[size_t(i)].name);
   _rename.font = v.name.font;
   _rename.textColor = UIColor.whiteColor;
@@ -2239,7 +2368,18 @@ bool outliner_region_draw(const bContext *C_const, ARegion *region)
           if (host.mode != so->outlinevis) {
             host.mode = so->outlinevis;
             [host sk_modeChanged];
+            [host sk_scrollToLeftEdge]; /* (editors, 12-15: another list, from its left edge.) */
           }
+          /* (editors, 12-15) So for another scene or view layer. */
+          const Scene *scene_now = WM_window_get_active_scene(win);
+          const ViewLayer *layer_now = WM_window_get_active_view_layer(win);
+          NSString *shown = [NSString stringWithFormat:@"%s/%s",
+                                                       scene_now ? scene_now->id.name + 2 : "",
+                                                       layer_now ? layer_now->name : ""];
+          if (host.shownViewLayer != nil && ![host.shownViewLayer isEqualToString:shown]) {
+            [host sk_scrollToLeftEdge];
+          }
+          host.shownViewLayer = shown;
           [host sk_updateHeader:so];
           host.rightColumns = so->outlinevis == SO_VIEW_LAYER ? right_columns(so) : 0;
         }

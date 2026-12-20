@@ -1,0 +1,901 @@
+{
+ "brush_items": [],
+ "mode": "EDIT_CURVE",
+ "tools": [
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select",
+   "items": [
+    [
+     "view3d.select",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select",
+     "LEFTMOUSE",
+     "CLICK",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     0
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ]
+   ],
+   "keymap": "3D View Tool: Tweak",
+   "label": "Tweak"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select_box",
+   "items": [
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     1,
+     0,
+     0
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     1,
+     0
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     1,
+     0,
+     0
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     1,
+     1,
+     0
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ]
+   ],
+   "keymap": "3D View Tool: Select Box",
+   "label": "Select Box"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select_circle",
+   "items": [
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     0
+    ],
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ]
+   ],
+   "keymap": "3D View Tool: Select Circle",
+   "label": "Select Circle"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select_lasso",
+   "items": [
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     1,
+     0,
+     0
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     1,
+     0
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     1,
+     0,
+     0
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     1,
+     1,
+     0
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     0,
+     1
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     1,
+     1,
+     1
+    ]
+   ],
+   "keymap": "3D View Tool: Select Lasso",
+   "label": "Select Lasso"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.cursor",
+   "items": [
+    [
+     "view3d.cursor3d",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "transform.translate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Cursor",
+   "label": "Cursor"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.move",
+   "items": [
+    [
+     "transform.translate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Move",
+   "label": "Move"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.rotate",
+   "items": [
+    [
+     "transform.rotate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Rotate",
+   "label": "Rotate"
+  },
+  {
+   "brush": false,
+   "group": 2,
+   "id": "builtin.scale",
+   "items": [
+    [
+     "transform.resize",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Scale",
+   "label": "Scale"
+  },
+  {
+   "brush": false,
+   "group": 2,
+   "id": "builtin.scale_cage",
+   "items": [
+    [
+     "transform.resize",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Scale",
+   "label": "Scale Cage"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.transform",
+   "items": [
+    [
+     "transform.from_gizmo",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Transform",
+   "label": "Transform"
+  },
+  {
+   "brush": false,
+   "group": 3,
+   "id": "builtin.annotate",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate",
+   "label": "Annotate"
+  },
+  {
+   "brush": false,
+   "group": 3,
+   "id": "builtin.annotate_line",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Line",
+   "label": "Annotate Line"
+  },
+  {
+   "brush": false,
+   "group": 3,
+   "id": "builtin.annotate_polygon",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Polygon",
+   "label": "Annotate Polygon"
+  },
+  {
+   "brush": false,
+   "group": 3,
+   "id": "builtin.annotate_eraser",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Eraser",
+   "label": "Annotate Eraser"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.measure",
+   "items": [
+    [
+     "view3d.ruler_add",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.ruler_remove",
+     "X",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "view3d.ruler_remove",
+     "DEL",
+     "PRESS",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Measure",
+   "label": "Measure"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.draw",
+   "items": [
+    [
+     "curve.draw",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Edit Curve, Draw",
+   "label": "Draw"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.pen",
+   "items": [
+    [
+     "curve.pen",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "curve.pen",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "curve.pen",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ],
+    [
+     "curve.pen",
+     "LEFTMOUSE",
+     "DOUBLE_CLICK",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Edit Curve, Curve Pen",
+   "label": "Curve Pen"
+  },
+  {
+   "brush": false,
+   "group": 4,
+   "id": "builtin.extrude",
+   "items": [
+    [
+     "curve.extrude_move",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Edit Curve, Extrude",
+   "label": "Extrude"
+  },
+  {
+   "brush": false,
+   "group": 4,
+   "id": "builtin.extrude_cursor",
+   "items": [
+    [
+     "curve.vertex_add",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Edit Curve, Extrude to Cursor",
+   "label": "Extrude to Cursor"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.radius",
+   "items": [
+    [
+     "transform.transform",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Edit Curve, Radius",
+   "label": "Radius"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.tilt",
+   "items": [
+    [
+     "transform.tilt",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Edit Curve, Tilt",
+   "label": "Tilt"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.shear",
+   "items": [
+    [
+     "transform.shear",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "transform.shear",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "transform.shear",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Shear",
+   "label": "Shear"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.randomize",
+   "items": [
+    [
+     "transform.vertex_random",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ]
+   ],
+   "keymap": "3D View Tool: Edit Curve, Randomize",
+   "label": "Randomize"
+  }
+ ]
+}

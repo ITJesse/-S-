@@ -116,6 +116,7 @@
 #include "DEG_depsgraph_query.hh"
 
 #include "BLI_time.hh"
+#include "BKE_sharit_gp_timing.hh" /* -=S=-: the gp scoreboard. */
 
 #include "DRW_select_buffer.hh"
 
@@ -1199,7 +1200,10 @@ static void drw_engines_cache_populate(draw::ObjectRef &ref,
 
   DRWContext &ctx = drw_get();
   ctx.view_data_active->foreach_enabled_engine(
-      [&](DrawEngine &instance) { instance.object_sync(ref, *DRW_manager_get()); });
+      [&](DrawEngine &instance) {
+        SHARIT_GP_TIME(SHARIT_GP_ENGINE(instance, ".object_sync")); /* -=S=- */
+        instance.object_sync(ref, *DRW_manager_get());
+      });
 
   /* TODO: in the future it would be nice to generate once for all viewports.
    * But we need threaded DRW manager first. */
@@ -1235,15 +1239,22 @@ void DRWContext::engines_init_and_sync(iter_callback_t iter_callback)
 {
   double start_time = BLI_time_now_seconds();
 
+  SHARIT_GP_TIME("draw.init_and_sync"); /* -=S=- */
   view_data_active->foreach_enabled_engine([&](DrawEngine &instance) { instance.init(); });
 
   view_data_active->manager->begin_sync(this->obact);
 
-  view_data_active->foreach_enabled_engine([&](DrawEngine &instance) { instance.begin_sync(); });
+  view_data_active->foreach_enabled_engine([&](DrawEngine &instance) {
+    SHARIT_GP_TIME(SHARIT_GP_ENGINE(instance, ".begin_sync")); /* -=S=- */
+    instance.begin_sync();
+  });
 
   sync(iter_callback);
 
-  view_data_active->foreach_enabled_engine([&](DrawEngine &instance) { instance.end_sync(); });
+  view_data_active->foreach_enabled_engine([&](DrawEngine &instance) {
+    SHARIT_GP_TIME(SHARIT_GP_ENGINE(instance, ".end_sync")); /* -=S=- */
+    instance.end_sync();
+  });
 
   view_data_active->manager->end_sync();
 
@@ -1394,6 +1405,7 @@ void DRWContext::engines_draw_scene()
     }
 
     GPU_debug_group_begin(instance.name_get().c_str());
+    SHARIT_GP_TIME(SHARIT_GP_ENGINE(instance, ".draw")); /* -=S=- */
     instance.draw(*DRW_manager_get());
     GPU_debug_group_end();
   });

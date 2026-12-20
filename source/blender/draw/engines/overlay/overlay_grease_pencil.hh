@@ -11,6 +11,7 @@
 #include "BLI_bounds.hh"
 #include "BLI_math_matrix.hh"
 #include "BLI_math_matrix_c.hh"
+#include "BLI_sharit_switch.hh"
 
 #include "BKE_curves.hh"
 #include "BKE_grease_pencil.hh"
@@ -347,6 +348,38 @@ class GreasePencil : Overlay {
     const draw::GreasePencilStrokeSplit *split = draw::DRW_cache_grease_pencil_stroke_split_get(
         scene, ob);
 
+    /* -=S=- (12-10, switch `gp_overlay_batch`): the strokes' draws joined while each starts where
+     * the one before ends in the same batch, as the Grease Pencil engine joins its own: the same
+     * triangles in the same order, in one draw instead of one or two a stroke (each a pipeline
+     * bind on Metal). This pass runs every frame whenever the view's pixel size is not 1
+     * (the overlay's depth prepass, `is_render_depth_available`), as on the iPad. */
+    const bool sharit_batch = sharit::switch_on("gp_overlay_batch", true);
+    gpu::Batch *run_geom = nullptr;
+    int run_first = 0;
+    int run_count = 0;
+    int sharit_draws = 0; /* For the tests: `_sharit_frame.gp_counters("gp_overlay_batch.")`. */
+    const auto run_flush = [&]() {
+      if (run_geom != nullptr && run_count > 0) {
+        pass.draw(run_geom, 1, run_count, run_first, res_handle, select_id.get());
+        sharit_draws++;
+      }
+      run_geom = nullptr;
+      run_count = 0;
+    };
+    const auto run_add = [&](gpu::Batch *geom, const int v_first, const int v_count) {
+      if (!sharit_batch) {
+        pass.draw(geom, 1, v_count, v_first, res_handle, select_id.get());
+        sharit_draws++;
+        return;
+      }
+      if (geom != run_geom || v_first != run_first + run_count) {
+        run_flush();
+        run_geom = geom;
+        run_first = v_first;
+      }
+      run_count += v_count;
+    };
+
     int t_offset = 0;
     const Vector<DrawingInfo> drawings = retrieve_visible_drawings(*scene, grease_pencil, true);
     for (const int drawing_i : drawings.index_range()) {
@@ -448,6 +481,7 @@ class GreasePencil : Overlay {
           const int count = (show_fill ? fill_count : 0) +
                             (show_stroke ? num_stroke_vertices * 2 * 3 : 0);
           if (count > 0) {
+            run_flush(); /* -=S=-: the joined draws before the textures change. */
             pass.bind_texture("gp_pos_tx", split->stroke_position_buf);
             pass.bind_texture("gp_col_tx", split->stroke_color_buf);
             pass.draw(split->stroke_geom, 1, count, first, res_handle, select_id.get());
@@ -462,7 +496,7 @@ class GreasePencil : Overlay {
         if (show_fill) {
           const int v_first = t_offset * 3;
           const int v_count = num_stroke_triangles * 3;
-          pass.draw(geom, 1, v_count, v_first, res_handle, select_id.get());
+          run_add(geom, v_first, v_count); /* -=S=-: joined (`gp_overlay_batch`). */
         }
 
         if (active_filled) {
@@ -472,11 +506,31 @@ class GreasePencil : Overlay {
         if (show_stroke) {
           const int v_first = t_offset * 3;
           const int v_count = num_stroke_vertices * 2 * 3;
-          pass.draw(geom, 1, v_count, v_first, res_handle, select_id.get());
+          run_add(geom, v_first, v_count); /* -=S=-: joined (`gp_overlay_batch`). */
         }
         t_offset += num_stroke_vertices * 2;
       });
+      run_flush(); /* -=S=-: before the next drawing's textures. */
+
+      if (split && split->live_after_drawing(drawing_i) && !hide_onion) {
+        /* -=S=- (12-10, `gp_live_stroke`): the stroke being drawn is not in the drawing until
+         * the lift: it follows the drawing's last curve, from its own batch (no fill). */
+        MaterialGPencilStyle *gp_style = BKE_gpencil_material_settings(
+            ob, split->live_material_index + 1);
+        if ((gp_style->flag & GP_MATERIAL_HIDE) == 0 && !split->live_hide_stroke) {
+          pass.bind_texture("gp_pos_tx", split->stroke_position_buf);
+          pass.bind_texture("gp_col_tx", split->stroke_color_buf);
+          pass.draw(split->stroke_geom,
+                    1,
+                    split->live_index_count(),
+                    split->fill_triangles_num * 3,
+                    res_handle,
+                    select_id.get());
+        }
+      }
     }
+    sharit::counter_add("gp_overlay_batch.calls");
+    sharit::counter_add("gp_overlay_batch.draws", sharit_draws);
   }
 
  private:

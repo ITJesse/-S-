@@ -44,15 +44,21 @@ BASE = (AREA + "_sp.show_gizmo = True\n"
                # The brush cursor follows the pointer, which may move between two pictures.
                "bpy.context.tool_settings.sculpt.show_brush = False\n")
 
-# (name, seen, setup, on, off): `setup` runs before the off picture, in both paths; `on` and `off`
-# then change only that piece's text. `seen` False: in the -=S=- style the text sits under the
-# native top bar on both paths (the region's top left), so only the path is judged.
+# (name, seen, setup, on, off, near): `setup` runs before the off picture, in both paths; `on` and
+# `off` then change only that piece's text. `seen` False: in the -=S=- style the text sits under
+# the native top bar on both paths (the region's top left), so only the path is judged. `near`
+# (for a seen piece): where the piece is drawn, from the 3D view's region (left, top, right,
+# bottom, in points from the window's top left) to a box in the same terms; only the cells there
+# are compared. -=S=- (sculpt, 12-11) The glass capsules over the view lens what lies under them,
+# so their rims can change between two pictures taken seconds apart under load (run 59: the axis
+# 56 cells on both paths, and 76 more on the top bar's and the side capsule's rims in Blender's
+# pair only): not the piece, and not what this test judges.
 PIECES = (
     ("name and object info", False, "",
      "bpy.context.preferences.view.show_view_name = True\n"
      "bpy.context.preferences.view.show_object_info = True\n",
      "bpy.context.preferences.view.show_view_name = False\n"
-     "bpy.context.preferences.view.show_object_info = False\n"),
+     "bpy.context.preferences.view.show_object_info = False\n", None),
     # The grid unit is the only text left in a front orthographic view with the floor: the text
     # overlay on or off.
     ("grid unit", False,
@@ -61,16 +67,38 @@ PIECES = (
             "_sp.region_3d.view_perspective = 'ORTHO'\n"
             "_sp.overlay.show_floor = True\n",
      AREA + "_sp.overlay.show_text = True\n",
-     AREA + "_sp.overlay.show_text = False\n"),
+     AREA + "_sp.overlay.show_text = False\n", None),
     ("minimal view axis", True, "",
      "bpy.context.preferences.view.mini_axis_type = 'MINIMAL'\n",
-     "bpy.context.preferences.view.mini_axis_type = 'NONE'\n"),
+     "bpy.context.preferences.view.mini_axis_type = 'NONE'\n",
+     # (Blender's `draw_view_axis`: the region's top right corner.)
+     lambda l, t, r, b: (r - 130.0, t, r, t + 130.0)),
     ("render border", True,
      AREA + "_sp.render_border_min_x, _sp.render_border_min_y = 0.3, 0.3\n"
             "_sp.render_border_max_x, _sp.render_border_max_y = 0.7, 0.7\n",
      AREA + "_sp.use_render_border = True\n",
-     AREA + "_sp.use_render_border = False\n"),
+     AREA + "_sp.use_render_border = False\n",
+     # (The border's own rectangle, 0.3 to 0.7 of the region both ways, and a margin.)
+     lambda l, t, r, b: (l + 0.3 * (r - l) - 15.0, t + 0.3 * (b - t) - 15.0,
+                         l + 0.7 * (r - l) + 15.0, t + 0.7 * (b - t) + 15.0)),
 )
+
+
+def _region(b):
+    """The 3D view's main region and the window's width: ((left, top, right, bottom), width), in
+    points from the window's top left (Blender's own pixels, y up, scaled to the app's window)."""
+    fx0, fy0, fx1, fy1 = b.py(AREA + "result = [_r.x / _w.width, 1.0 - (_r.y + _r.height) / _w.height,\n"
+                                     "          (_r.x + _r.width) / _w.width, 1.0 - _r.y / _w.height]\n")
+    b._views = None
+    win = [v for v in b.views() if v.cls == "GHOSTUIWindow" and v.frame[2] > 1000]
+    w, h = (win[0].frame[2], win[0].frame[3]) if win else (1376.0, 1032.0)
+    return (fx0 * w, fy0 * h, fx1 * w, fy1 * h), w
+
+
+def _near(cells, box, scale, step=3):
+    """The cells (of `_changed`, `step` pixels) inside `box` (points)."""
+    x0, y0, x1, y1 = box
+    return {c for c in cells if x0 <= c[0] * step / scale <= x1 and y0 <= c[1] * step / scale <= y1}
 
 
 def _switch(b, on):
@@ -113,9 +141,9 @@ def b_rgb(picture, x, y):
     return (row[x * bpp], row[x * bpp + bpc], row[x * bpp + 2 * bpc])
 
 
-def _piece(b, name, setup, on, off):
+def _piece(b, name, setup, on, off, near=None):
     """(the frame's path with the piece on, the cells the piece changes in the frame, the cells it
-    changes on Blender's path)."""
+    changes on Blender's path; with `near`, only the cells where the piece is drawn)."""
     out = {}
     for control in (False, True):
         _switch(b, control)
@@ -127,7 +155,11 @@ def _piece(b, name, setup, on, off):
         path = _frame(b)
         shown = b.picture("text_%s_%s_on" % (name.replace(" ", "_"), "blender" if control else "frame"))
         b.py(off)
-        out[control] = (path, _changed(bare, shown))
+        cells = _changed(bare, shown)
+        if near is not None:
+            region, width = _region(b)
+            cells = _near(cells, near(*region), bare[0] / float(width))
+        out[control] = (path, cells)
     _switch(b, False)
     return out[False][0], out[False][1], out[True][1], out[True][0]
 
@@ -143,8 +175,8 @@ def test_the_sharit_styles_view_text_is_drawn_in_its_frame(b):
     view = b.py(VIEW)
     faults = []
     try:
-        for name, seen, setup, on, off in PIECES:
-            path, frame_cells, blender_cells, blender_path = _piece(b, name, setup, on, off)
+        for name, seen, setup, on, off, near in PIECES:
+            path, frame_cells, blender_cells, blender_path = _piece(b, name, setup, on, off, near)
             if path[0] != "sharit":
                 faults.append("%s: the frame handed the view back (%r)" % (name, path))
             if blender_path[0] == "sharit":

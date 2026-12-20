@@ -31,6 +31,10 @@
 #include "BKE_file_handler.hh"
 #include "BKE_report.hh"
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+#  include "ED_sharit_frame.hh"
+#endif
+
 #include "RNA_access.hh"
 
 #include "WM_api.hh"
@@ -129,6 +133,13 @@ static bool open_document_import(bContext *C, wmWindow *win, const char *path)
     CTX_wm_window_set(C, win);
     PointerRNA props_ptr = WM_operator_properties_create_ptr(ot);
     RNA_string_set(&props_ptr, "filepath", path);
+    /* -=S=- (usd, 12-15, issue 39): the importer runs here, at once: its wait first. */
+#ifdef WITH_APPLE_CROSSPLATFORM
+    {
+      const std::string line = "Importing \u201c" + std::string(BLI_path_basename(path)) + "\u201d";
+      ed::sharit::work_wait_begin_now(C, line.c_str(), "Import finished");
+    }
+#endif
     const wmOperatorStatus status = WM_operator_name_call_ptr(
         C, ot, wm::OpCallContext::ExecDefault, &props_ptr, nullptr);
     WM_operator_properties_free(&props_ptr);

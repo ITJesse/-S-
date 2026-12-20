@@ -603,6 +603,23 @@ class ShaderCache {
   }
 };
 
+void shaders_compile_ahead()
+{
+  ShaderCache &cache = ShaderCache::get();
+  for (gpu::StaticShader *shader : {&cache.surface,
+                                    &cache.surface_display,
+                                    &cache.surface_display_depth,
+                                    &cache.surface_display_wires,
+                                    &cache.surface_display_depth_wires,
+                                    &cache.frame_background,
+                                    &cache.frame_grid,
+                                    &cache.frame_merge,
+                                    &cache.frame_keep})
+  {
+    shader->ensure_compile_async();
+  }
+}
+
 static bool wire_shaders_ok()
 {
   return ShaderCache::get().surface_display_wires.get() != nullptr &&

@@ -205,7 +205,7 @@ const char *const k_popover_seq_snapping = R"JSON(
   "root": "space",
   "sections": [
     {
-      "id": "SEQUENCER_PT_preview_snapping", "title": "Preview Snapping", "closed": false, "data": "scene.tool_settings.sequencer_tool_settings", "when": "view_type in {'PREVIEW', 'SEQUENCER_PREVIEW'} and workspace.sequencer_scene",
+      "id": "SEQUENCER_PT_preview_snapping", "title": "Preview Snapping", "closed": false, "data": "scene.tool_settings.sequencer_tool_settings", "when": "space.view_type in {'PREVIEW', 'SEQUENCER_PREVIEW'} and workspace.sequencer_scene",
       "rows": [
         {"label": "Snap to"},
         {"prop": "snap_to_borders"},
@@ -214,7 +214,7 @@ const char *const k_popover_seq_snapping = R"JSON(
       ]
     },
     {
-      "id": "SEQUENCER_PT_sequencer_snapping", "title": "Sequencer Snapping", "closed": false, "data": "scene.tool_settings.sequencer_tool_settings", "when": "view_type in {'SEQUENCER', 'SEQUENCER_PREVIEW'} and workspace.sequencer_scene",
+      "id": "SEQUENCER_PT_sequencer_snapping", "title": "Sequencer Snapping", "closed": false, "data": "scene.tool_settings.sequencer_tool_settings", "when": "space.view_type in {'SEQUENCER', 'SEQUENCER_PREVIEW'} and workspace.sequencer_scene",
       "rows": [
         {"label": "Snap to"},
         {"prop": "snap_to_frame_range"},

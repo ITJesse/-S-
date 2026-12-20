@@ -30,6 +30,7 @@
 #include "BKE_paint.hh"
 #include "BKE_report.hh"
 #include "BKE_scene.hh"
+#include "BKE_sharit_gp_timing.hh" /* -=S=-: the gp scoreboard. */
 #include "BKE_screen.hh"
 #include "BKE_undo_system.hh"
 #include "BKE_workspace.hh"
@@ -102,6 +103,7 @@ void ED_undo_group_end(bContext *C)
 
 void ED_undo_push(bContext *C, const char *str, UndoEncodeHints hints)
 {
+  SHARIT_GP_TIME("undo.push"); /* -=S=- */
   CLOG_INFO(&LOG, "Push '%s'", str);
   WM_file_tag_modified();
 

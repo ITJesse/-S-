@@ -43,6 +43,7 @@
 #include "BKE_lib_query.hh"
 #include "BKE_main.hh"
 #include "BKE_report.hh"
+#include "BKE_sharit_render_output.hh" /* -=S=- */
 #include "BKE_scene.hh"
 
 #include "DEG_depsgraph.hh"
@@ -428,9 +429,10 @@ static void screen_opengl_render_write(const bke::BlenderProject *project, OGLRe
   BKE_add_template_variables_for_render_path(template_variables, *scene);
 
   const char *relbase = BKE_main_blendfile_path(oglrender->bmain);
+  char sharit_base[FILE_MAX]; /* -=S=- (usd, issue 6): the base a render can be written to. */
   const Vector<path_templates::Error> errors = BKE_image_path_from_imformat(
       filepath,
-      scene->r.pic,
+      bke::sharit::render_output_base(scene->r.pic, relbase, sharit_base),
       relbase,
       &template_variables,
       scene->r.cfra,
@@ -1078,9 +1080,10 @@ static void write_result(const bke::BlenderProject *project,
     BKE_add_template_variables_for_render_path(template_variables, *scene);
 
     const char *relbase = BKE_main_blendfile_path(oglrender->bmain);
+    char sharit_base[FILE_MAX]; /* -=S=- (usd, issue 6): the base a render can be written to. */
     const Vector<path_templates::Error> errors = BKE_image_path_from_imformat(
         filepath,
-        scene->r.pic,
+        bke::sharit::render_output_base(scene->r.pic, relbase, sharit_base),
         relbase,
         &template_variables,
         cfra,
@@ -1185,9 +1188,10 @@ static bool screen_opengl_render_anim_step(const bke::BlenderProject *project,
     BKE_add_template_variables_for_render_path(template_variables, *scene);
 
     const char *relbase = BKE_main_blendfile_path(oglrender->bmain);
+    char sharit_base[FILE_MAX]; /* -=S=- (usd, issue 6): the base a render can be written to. */
     const Vector<path_templates::Error> errors = BKE_image_path_from_imformat(
         filepath,
-        scene->r.pic,
+        bke::sharit::render_output_base(scene->r.pic, relbase, sharit_base),
         relbase,
         &template_variables,
         scene->r.cfra,

@@ -41,6 +41,7 @@
 #import "SKControl.h"
 #import "SKGlass.h"
 #import "SKOverlayList.h"
+#import "SKPuck.h"
 #import "SKPullDown.h"
 #import "SKTheme.h"
 
@@ -58,17 +59,24 @@
 #include <vector>
 
 #include "BKE_global.hh"
+#include "GHOST_Types.hh" /* -=S=- (editors, 12-16) #pointer_request_read */
 #include "BKE_main.hh"
 #include "BKE_screen.hh"
 #include "BKE_wm_runtime.hh"
+#include "BKE_workspace.hh" /* -=S=- (editors, 12-16) #view_turn_watch */
 
 #include "BLI_listbase_iterator.hh"
 #include "BLI_rect.hh"
 
 #include "DNA_modifier_types.h"
 #include "DNA_object_types.h"
+#include "BKE_context.hh"
+#include "RNA_prototypes.hh"
+#include "DNA_node_types.h"
 #include "DNA_screen_types.h"
+#include "DNA_view3d_types.h" /* -=S=- (editors, 12-16) #view_turn_watch */
 #include "DNA_windowmanager_types.h"
+#include "wm_event_system.hh" /* -=S=- (editors, 12-16) #view_turn_watch: the modal handlers */
 
 #include "RNA_access.hh"
 #include "RNA_enum_types.hh"
@@ -79,6 +87,7 @@
 #include "ED_sharit_frame.hh"
 
 #include "UI_interface.hh"
+#include "UI_view2d.hh"
 #include "WM_api.hh"
 #include "WM_types.hh"
 
@@ -311,6 +320,15 @@ static NSMutableDictionary<NSNumber *, UITouch *> *g_fingers = nil;
 static double g_last_end_time = 0.0;
 static CGPoint g_last_end_at = {0, 0};
 static NSUInteger g_last_tap_count = 0;
+/* -=S=- (editors, 12-16) #dev_bench_orbit's line: when a script's end sample was really sent
+ * (the touch's own time stamp is the script's, not the clock's), the on-screen stick's lift as
+ * the app handled it, and the controller orbit's last step. */
+static double g_end_sent = 0.0;
+static double g_stick_lift = 0.0;
+static double g_orbit_last = 0.0;
+static bool g_stick_lift_waits = false;
+static int g_steps_after_lift = 0;
+static bool g_orbit_this_turn = false;
 
 static void play_finish(const std::string &error)
 {
@@ -449,6 +467,7 @@ static bool play_group(const size_t begin, const size_t end, std::string &r_erro
                                         UITouchPhaseCancelled)];
       if (s.phase != 'm') {
         [lifted addObject:key];
+        g_end_sent = CACurrentMediaTime();
         if (g_fingers.count == 1) {
           g_last_end_time = now;
           g_last_end_at = s.at;
@@ -639,7 +658,21 @@ static void views_walk(UIView *view,
    * read as a pointer. */
   entry[@"a"] = [NSString stringWithFormat:@"%p", view];
   entry[@"f"] = rect_list(screen);
-  entry[@"vis"] = rect_list(visible);
+  /* -=S=- (interface, 12-11) The puck keeps the open puck's size around its dot (`SKPuck`): what
+   * shows, and what a touch reaches (its `pointInside:`), is the circle or the dot, the bottom of
+   * its `visibleFrame` (the accessory above it is a view of its own, listed by itself). Listed as
+   * the whole box, the layout check counted the dot "over" Undo, Redo and the drawer's tabs in
+   * the node editor, where nothing of it is (run 52). */
+  CGRect shown = visible;
+  if ([view isKindOfClass:SKPuck.class] && view.superview) {
+    const CGRect vf = ((SKPuck *)view).visibleFrame;
+    const CGFloat d = vf.size.width;
+    const CGRect circle = CGRectMake(vf.origin.x, CGRectGetMaxY(vf) - d, d, d);
+    const CGRect in_window = [view.superview convertRect:circle toView:nil];
+    shown = CGRectIntersection(
+        view.window ? [view.window convertRect:in_window toWindow:nil] : in_window, clip);
+  }
+  entry[@"vis"] = rect_list(shown);
   if (view.accessibilityIdentifier.length) {
     entry[@"id"] = view.accessibilityIdentifier;
   }
@@ -684,6 +717,11 @@ static void views_walk(UIView *view,
             label_view.bounds.size.width + 0.5)
     {
       entry[@"cut"] = @1;
+      /* -=S=- (editors, 12-11) Shown ending in an ellipsis (iOS's own tail truncation), not
+       * clipped: the layout check lets a list row's name do so when the row says it whole. */
+      if (label_view.lineBreakMode == NSLineBreakByTruncatingTail) {
+        entry[@"tail"] = @1;
+      }
     }
     if (label_view.numberOfLines != 1 && label_view.text.length &&
         label_view.bounds.size.height > label_view.font.lineHeight * 1.5)
@@ -1470,6 +1508,29 @@ static void blender_ui_expand(bScreen *screen)
 }
 
 /* -------------------------------------------------------------------- */
+/**
+ * -=S=- (editors, 12-15) A test's set-up: the next `screen.userpref_show` opens Blender's own
+ * Preferences window in Touch too (once), as the native sheet's own "Blender's Preferences"
+ * does. Touch shows its sheet for that operator (`touch_preferences_show`); tests of what
+ * Blender's window does (its iPad window freed when it closes, Blender's own panels in it)
+ * still need the window. From Python: `ctypes.CDLL(None).SHARIT_benchPreferencesBlenderWindow()`.
+ */
+extern "C" __attribute__((used, visibility("default"))) void SHARIT_benchPreferencesBlenderWindow()
+{
+  blender::ed::sharit::preferences_blender_window_ask();
+}
+
+/**
+ * -=S=- (editors, 12-15) A test's set-up: Blender's split, Close Area and the other operators
+ * left out of Touch (`touch_left_out`) work in Touch while `allow` is on (a test that needs a
+ * second editor beside the 3D view splits it by script). From Python:
+ * `ctypes.CDLL(None).SHARIT_benchTouchLeftOut(1)`, and `(0)` after.
+ */
+extern "C" __attribute__((used, visibility("default"))) void SHARIT_benchTouchLeftOut(const int allow)
+{
+  blender::ed::sharit::touch_left_out_bench(allow != 0);
+}
+
 /** \name F5's "blender-drawn" ledger (editors, 12-06; decision 40: "touch mode should not have any
  * blender looking windows or menus")
  *
@@ -1582,6 +1643,37 @@ static void blender_drawn_request_read(NSString *path)
     }
     for (ARegion &region : screen->regionbase) {
       blender_drawn_region(*win, nullptr, region, blender, bounds, scale, regions);
+    }
+    /* -=S=- (editors, 12-15) Every other Blender window (a temporary window, a second main one:
+     * on the iPad a floating panel over the main window): each of its regions that has a size,
+     * with `window`, its screen's name. The frame and the native hosts are the first window's, so
+     * what is inside is taken as Blender's own (a native host inside is not looked for). */
+    for (wmWindow *other = win->next; other != nullptr; other = other->next) {
+      bScreen *other_screen = WM_window_get_active_screen(other);
+      if (other_screen == nullptr) {
+        continue;
+      }
+      for (ScrArea &area : other_screen->areabase) {
+        for (ARegion &region : area.regionbase) {
+          if (region.runtime == nullptr || BLI_rcti_is_empty(&region.winrct) ||
+              (region.flag & RGN_FLAG_HIDDEN) || region.winx <= 1 || region.winy <= 1)
+          {
+            continue;
+          }
+          const char *area_name = nullptr, *region_name = nullptr;
+          RNA_enum_identifier(rna_enum_space_type_items, area.spacetype, &area_name);
+          RNA_enum_identifier(rna_enum_region_type_items, region.regiontype, &region_name);
+          [regions addObject:@{
+            @"area" : area_name ? @(area_name) : @"",
+            @"region" : region_name ? @(region_name) : @"",
+            @"popup" : @0,
+            @"points" : @9,
+            @"buttons" : @0,
+            @"blocks" : @[],
+            @"window" : @(other_screen->id.name + 2),
+          }];
+        }
+      }
     }
   }
   NSDictionary *root = @{@"token" : token ?: @"", @"touch" : @(touch ? 1 : 0), @"regions" : regions};
@@ -1769,6 +1861,43 @@ static void pencil_request_read(NSString *path)
 }
 
 /**
+ * -=S=- (editors, 12-16) `Documents/sharit_pointer_request`: `id <token>`, then
+ * `hover <x> <y>`: Blender's pointer in the main window at (x, y), window pixels from the bottom
+ * left, as an Apple Pencil hovering there puts it (the last input marked a hover, then a mouse
+ * move): what Blender does with a hover (its tooltip timer) without the system's hover event,
+ * which the bench cannot make. `ask`: the answer says whether a tooltip of Blender's is up. The
+ * answer, in `run/sharit_pointer.txt`: `done <token> tooltip=<0|1>`.
+ */
+static void pointer_request_read(NSString *path)
+{
+  NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+  [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+  NSString *token = @"";
+  wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+  wmWindow *win = wm ? static_cast<wmWindow *>(wm->windows.first()) : nullptr;
+  for (NSString *line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet])
+  {
+    NSArray<NSString *> *w = [[line stringByTrimmingCharactersInSet:NSCharacterSet
+                                                                        .whitespaceCharacterSet]
+        componentsSeparatedByString:@" "];
+    if (w.count >= 2 && [w[0] isEqualToString:@"id"]) {
+      token = w[1];
+    }
+    else if (w.count >= 3 && [w[0] isEqualToString:@"hover"] && win) {
+      WM_ios_touch_note_event(GHOST_kIOSTouchHover);
+      win->runtime->eventstate->xy[0] = w[1].intValue;
+      win->runtime->eventstate->xy[1] = w[2].intValue;
+      WM_event_add_mousemove(win);
+    }
+  }
+  bScreen *screen = win ? BKE_workspace_active_screen_get(win->workspace_hook) : nullptr;
+  const bool tooltip = screen && screen->tool_tip && screen->tool_tip->region;
+  GHOST_iosPerfWake();
+  write_answer(@"sharit_pointer.txt",
+               [NSString stringWithFormat:@"done %@ tooltip=%d\n", token, int(tooltip)]);
+}
+
+/**
  * `Documents/sharit_gamepad_request`: `id <token>`, then `off` (no made-up controller: the real
  * one, if any) or `pad <buttons> <lx> <ly> <rx> <ry> <lt> <rt>` (the #GHOST_TGamepadButton bits
  * held, the sticks -1..1 with up and right positive, the triggers 0..1), and `power <byte>` its
@@ -1812,6 +1941,11 @@ static void gamepad_request_read(NSString *path)
       GHOST_iosBenchGamepadSet(1, uint32_t(w[1].longLongValue), axes);
     }
   }
+  /* -=S=- (editors, 12-15) A connected controller keeps the main loop turning (`WM_ios_loop_busy`,
+   * "gamepad"), and its buttons are read once per turn. The made-up one, set while the loop was
+   * stopped (the idle stop), woke nothing: the next heartbeat found it up to a second later, and
+   * a short press before that was never seen (`test_gamepad_wake.py`). */
+  GHOST_iosPerfWake();
   write_answer(@"sharit_gamepad.txt", [NSString stringWithFormat:@"done %@\n", token]);
 }
 
@@ -2031,7 +2165,16 @@ static void wake_for_python_requests()
 
 static void watcher_tick()
 {
+  /* -=S=- (interface, 12-11, gp-master's profile: 9.4 % of the bench's main thread under a
+   * played Pencil stroke) While a recording plays, its next step and the wake for a script (a
+   * test samples the app under a held stroke), not the record request's look, so the bench's
+   * stroke timings come closer to the iPad's. */
   wake_for_python_requests();
+  if (g_playing && !g_recording) {
+    g_last_request = CACurrentMediaTime();
+    play_step();
+    return;
+  }
   if (g_recording) {
     g_last_request = CACurrentMediaTime();
     record_sample();
@@ -2097,6 +2240,11 @@ static void watcher_tick()
     g_last_request = now;
     pencil_request_read([NSString stringWithUTF8String:pencil.c_str()]);
   }
+  const std::string pointer = docs + "/sharit_pointer_request"; /* -=S=- (editors, 12-16) */
+  if (access(pointer.c_str(), F_OK) == 0) {
+    g_last_request = now;
+    pointer_request_read([NSString stringWithUTF8String:pointer.c_str()]);
+  }
   const std::string gamepad = docs + "/sharit_gamepad_request";
   if (access(gamepad.c_str(), F_OK) == 0) {
     g_last_request = now;
@@ -2109,8 +2257,194 @@ static void watcher_tick()
   }
 }
 
+static void row_alone_request_read(NSString *path)
+{
+  NSString *text = [[NSString stringWithContentsOfFile:path
+                                             encoding:NSUTF8StringEncoding
+                                                error:nil]
+      stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+  [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+  NSArray<NSString *> *parts = [text componentsSeparatedByString:@"|"];
+  const std::string prop_id = parts.firstObject.UTF8String ?: "";
+  const std::string label = parts.count > 1 ? parts[1].UTF8String : "";
+  next_turn([prop_id, label](bContext *C) {
+    std::string answer = "refused: no node editor";
+    wmWindowManager *wm = CTX_wm_manager(C);
+    for (wmWindow &win : wm->windows) {
+      bScreen *screen = WM_window_get_active_screen(&win);
+      ED_screen_areas_iter (&win, screen, area) {
+        if (area->spacetype != SPACE_NODE) {
+          continue;
+        }
+        ARegion *region = BKE_area_find_region_type(area, RGN_TYPE_WINDOW);
+        if (region == nullptr) {
+          continue;
+        }
+        answer = "refused: no button " + prop_id + " '" + label + "'";
+        for (ui::Block &block : region->runtime->uiblocks) {
+          for (ui::Button &but : block.buttons()) {
+            if (but.rnaprop == nullptr || prop_id != RNA_property_identifier(but.rnaprop) ||
+                but.str.find(label) == std::string::npos)
+            {
+              continue;
+            }
+            /* The button's middle in region pixels, as a finger's tap gives it (a node block is
+             * laid out in the editor's 2D view). */
+            float px = 0.0f, py = 0.0f;
+            ui::view2d_view_to_region_fl(
+                &region->v2d, BLI_rctf_cent_x(&but.rect), BLI_rctf_cent_y(&but.rect), &px, &py);
+            const int xy[2] = {int(px), int(py)};
+            answer = panel_row_open_alone(C, region, xy) ? "opened" : "refused: not alone";
+            goto done;
+          }
+        }
+      }
+    }
+  done:;
+    const std::string out = documents_dir() + "/run/sharit_row_alone.txt";
+    [[NSString stringWithUTF8String:answer.c_str()]
+        writeToFile:[NSString stringWithUTF8String:out.c_str()]
+         atomically:YES
+           encoding:NSUTF8StringEncoding
+              error:nil];
+  });
+}
+
+void dev_bench_stick_lift()
+{
+  g_stick_lift = CACurrentMediaTime();
+  g_stick_lift_waits = true;
+  g_steps_after_lift = 0;
+}
+
+void dev_bench_orbit(const bool stepped)
+{
+  if (stepped) {
+    g_orbit_last = CACurrentMediaTime();
+    g_orbit_this_turn = true;
+    /* A step after the lift, the stick or a controller turning the view again: each one said
+     * (the first few), so a view that moves after the lift is not put down to the lift. */
+    if (g_stick_lift > 0.0 && g_orbit_last > g_stick_lift && g_steps_after_lift < 4) {
+      g_steps_after_lift++;
+      trace("stick: an orbit step %.3f s after the lift", g_orbit_last - g_stick_lift);
+    }
+    return;
+  }
+  if (!g_stick_lift_waits) {
+    return;
+  }
+  /* The first turn without a step after the stick's lift: the orbit it ended has stopped. */
+  g_stick_lift_waits = false;
+  if (g_orbit_last > g_stick_lift - 5.0) {
+    trace("stick: end sample sent %.3f, lift handled %.3f, last orbit step %.3f",
+          g_end_sent,
+          g_stick_lift,
+          g_orbit_last);
+  }
+}
+
+/**
+ * -=S=- (editors, 12-16) The slow turn after the stick's lift (once in 15 runs: 0.00027 rad every
+ * 0.2 s, no controller orbit step): each turn, the largest 3D view's rotation against the last
+ * turn's. When it changed with no orbit step of the controller in that turn, one trace line says
+ * what could have written it: a smooth view running, the window's modal operators, the view's
+ * camera and lock state. At most one line a second, so a long turn stays readable.
+ */
+static void view_turn_watch()
+{
+  static float last[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  static const void *last_rv3d = nullptr;
+  static double last_said = 0.0;
+  const bool orbit = g_orbit_this_turn;
+  g_orbit_this_turn = false;
+  Main *bmain = G_MAIN;
+  wmWindowManager *wm = bmain ? static_cast<wmWindowManager *>(bmain->wm.first()) : nullptr;
+  wmWindow *win = wm ? static_cast<wmWindow *>(wm->windows.first()) : nullptr;
+  bScreen *screen = win ? BKE_workspace_active_screen_get(win->workspace_hook) : nullptr;
+  if (screen == nullptr) {
+    return;
+  }
+  ScrArea *best = nullptr;
+  for (ScrArea &area : screen->areabase) {
+    if (area.spacetype == SPACE_VIEW3D &&
+        (best == nullptr || area.winx * area.winy > best->winx * best->winy))
+    {
+      best = &area;
+    }
+  }
+  ARegion *region = best ? BKE_area_find_region_type(best, RGN_TYPE_WINDOW) : nullptr;
+  RegionView3D *rv3d = region ? static_cast<RegionView3D *>(region->regiondata) : nullptr;
+  if (rv3d == nullptr) {
+    last_rv3d = nullptr;
+    return;
+  }
+  const bool same_view = last_rv3d == rv3d;
+  const float dot = std::fabs(last[0] * rv3d->viewquat[0] + last[1] * rv3d->viewquat[1] +
+                              last[2] * rv3d->viewquat[2] + last[3] * rv3d->viewquat[3]);
+  const bool changed = same_view && memcmp(last, rv3d->viewquat, sizeof(last)) != 0;
+  memcpy(last, rv3d->viewquat, sizeof(last));
+  last_rv3d = rv3d;
+  /* For 3 s after the stick's lift: every turn counted, every change said (no filter). */
+  static int turns_after_lift = 0;
+  static double counted_lift = 0.0;
+  if (g_stick_lift > 0.0) {
+    const double since = CACurrentMediaTime() - g_stick_lift;
+    if (counted_lift != g_stick_lift) {
+      counted_lift = g_stick_lift;
+      turns_after_lift = 0;
+    }
+    if (since < 3.0) {
+      turns_after_lift++;
+      if (changed) {
+        trace("view: after the lift %.3f s (turn %d): rotation now %.7f %.7f %.7f %.7f, "
+              "orbit step this turn %d",
+              since,
+              turns_after_lift,
+              rv3d->viewquat[0],
+              rv3d->viewquat[1],
+              rv3d->viewquat[2],
+              rv3d->viewquat[3],
+              int(orbit));
+      }
+    }
+    else if (turns_after_lift > 0) {
+      trace("view: %d turns of the loop in the 3 s after the lift", turns_after_lift);
+      turns_after_lift = 0;
+    }
+  }
+  if (!changed || orbit) {
+    return;
+  }
+  const double now = CACurrentMediaTime();
+  if (now - last_said < 1.0) {
+    return;
+  }
+  last_said = now;
+  std::string modal;
+  for (wmEventHandler &handler : win->runtime->modalhandlers) {
+    if (handler.type == WM_HANDLER_TYPE_OP) {
+      if (const wmOperator *op = reinterpret_cast<wmEventHandler_Op *>(&handler)->op) {
+        modal += std::string(" ") + op->type->idname;
+      }
+    }
+  }
+  const View3D *v3d = reinterpret_cast<const View3D *>(best->spacedata.first());
+  trace("view: turned %.6f rad with no controller orbit step; smooth view %s; modal [%s ]; "
+        "persp %d view %d; lock camera %d, object %s, cursor %d; %.3f s after the stick's lift",
+        2.0 * std::acos(std::min(1.0f, dot)),
+        rv3d->smooth_timer ? "running" : "no",
+        modal.c_str(),
+        int(rv3d->persp),
+        int(rv3d->view),
+        int((v3d->flag2 & V3D_LOCK_CAMERA) != 0),
+        v3d->ob_center ? v3d->ob_center->id.name + 2 : "-",
+        int(v3d->ob_center_cursor),
+        g_stick_lift > 0.0 ? now - g_stick_lift : -1.0);
+}
+
 bool dev_bench_tick()
 {
+  view_turn_watch();
   g_loop_time = CACurrentMediaTime();
   if (!g_driven_frame) {
     g_loop_turns_own++;
@@ -2125,6 +2459,15 @@ bool dev_bench_tick()
     if (access(request.c_str(), F_OK) == 0) {
       g_last_request = now;
       blender_ui_request_read([NSString stringWithUTF8String:request.c_str()]);
+    }
+    /* -=S=- (interface, 12-10) One of a node's buttons tapped alone (#panel_row_open_alone):
+     * "<property identifier>|<label>" (the first button of the node editor's with that property
+     * whose label holds <label>; "" for any), answered in
+     * `run/sharit_row_alone.txt` with "opened" or "refused <why>". */
+    const std::string alone = documents_dir() + "/sharit_row_alone_request";
+    if (access(alone.c_str(), F_OK) == 0) {
+      g_last_request = now;
+      row_alone_request_read([NSString stringWithUTF8String:alone.c_str()]);
     }
     /* (F5, 12-06) The blender-drawn ledger: what of Blender's own drawing shows in Touch. */
     const std::string drawn = documents_dir() + "/sharit_blender_drawn_request";

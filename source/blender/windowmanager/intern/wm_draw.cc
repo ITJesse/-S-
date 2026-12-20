@@ -83,8 +83,21 @@
 #include "UI_resources.hh"
 
 #include "IMB_colormanagement.hh"
+#include "BKE_sharit_gp_timing.hh" /* -=S=-: the gp scoreboard. */
+#ifdef WITH_APPLE_CROSSPLATFORM
+#  include "BLI_sharit_switch.hh" /* -=S=- gp-present. */
+#endif
 
 namespace blender {
+
+#ifdef WITH_APPLE_CROSSPLATFORM
+/* -=S=- live ink (gp-wetink, `editors/grease_pencil/intern/sharit_gp_live_ink.cc`): arms the ink
+ * from the window just drawn (its style and clip), or refuses it. Nothing while `gp_live_ink` is
+ * off. */
+namespace ed::greasepencil {
+const char *sharit_gp_live_ink_arm(bContext *C, wmWindow *win);
+}
+#endif
 
 #ifdef WITH_OPENSUBDIV
 #  include "BKE_subsurf.hh"
@@ -1292,7 +1305,10 @@ static void wm_draw_area_offscreen(bContext *C, wmWindow *win, ScrArea *area, bo
       Scene *scene = WM_window_get_active_scene(win);
       wm_draw_region_buffer_create(scene, &region, false, use_viewport);
       wm_draw_region_bind(&region, 0);
-      ED_region_do_draw(C, &region);
+      {
+        SHARIT_GP_TIME(::sharit::gp_timing::region_name(area, &region)); /* -=S=- */
+        ED_region_do_draw(C, &region);
+      }
       wm_draw_region_unbind(&region);
     }
 
@@ -2009,15 +2025,50 @@ void WM_paint_cursor_tag_redraw(wmWindow *win, ARegion * /*region*/)
   }
 }
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+/* -=S=- gp-present (12-10): whether the first window's active object is a Grease Pencil object in
+ * Draw Mode, as of the last #wm_draw_update (main thread). GHOST reads it for
+ * `gp_prompt_pencil` and `gp_two_drawables` (`GHOST_SystemIOS.mm`). */
+static bool g_ios_gp_draw_mode = false;
+
+bool WM_ios_gp_draw_mode()
+{
+  return g_ios_gp_draw_mode;
+}
+
+static void wm_ios_gp_draw_mode_update(Main *bmain, wmWindowManager *wm)
+{
+  bool draw_mode = false;
+  /* Only while a switch that asks is on: with both off, Blender's draw update exactly. */
+  const bool asked = sharit::switch_on("gp_prompt_pencil", false) ||
+                     sharit::switch_on("gp_two_drawables", false);
+  if (wmWindow *win = asked ? wm->windows.first() : nullptr) {
+    Scene *scene = WM_window_get_active_scene(win);
+    ViewLayer *view_layer = WM_window_get_active_view_layer(win);
+    if (scene && view_layer) {
+      BKE_view_layer_synced_ensure(*bmain, scene, view_layer);
+      const Object *ob = BKE_view_layer_active_object_get(view_layer);
+      draw_mode = ob && ob->type == OB_GREASE_PENCIL && (ob->mode & OB_MODE_PAINT_GREASE_PENCIL);
+    }
+  }
+  g_ios_gp_draw_mode = draw_mode;
+}
+#endif
+
 void wm_draw_update(bContext *C)
 {
   PRF_scope(ProfileCategory::Draw);
+  SHARIT_GP_TIME("wm.draw_update"); /* -=S=- */
 
   Main *bmain = CTX_data_main(C);
   wmWindowManager *wm = CTX_wm_manager(C);
   const bool rna_disallow_writes = true;
 
   CTX_rna_disallow_write_set_p(C, &rna_disallow_writes);
+
+#ifdef WITH_APPLE_CROSSPLATFORM
+  wm_ios_gp_draw_mode_update(bmain, wm); /* -=S=- gp-present. */
+#endif
 
   GPU_context_main_lock();
 
@@ -2061,6 +2112,9 @@ void wm_draw_update(bContext *C)
       {
         wm_draw_window(C, &win);
       }
+#ifdef WITH_APPLE_CROSSPLATFORM
+      ed::greasepencil::sharit_gp_live_ink_arm(C, &win);
+#endif
       wm_draw_update_clear_window(C, &win);
 
       wm_window_swap_buffer_release(&win);

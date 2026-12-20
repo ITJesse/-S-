@@ -207,6 +207,10 @@ struct SoundBenchState {
    * pan and mute) over `seconds` from the current frame; at most 8 channels. */
   int channels = 0;
   float peak[8] = {};
+  /** -=S=- (audio, A5): the device Blender opens (its name) and the specs it opened it with. */
+  char device_name[64] = "";
+  double device_rate = 0.0;
+  int device_channels = 0;
 };
 bool BKE_sound_bench_state(Scene *scene, double seconds, SoundBenchState *r_state);
 
@@ -219,6 +223,11 @@ AUD_Sound BKE_sound_get_factory(void *sound);
 float BKE_sound_get_length(Main *bmain, bSound *sound);
 
 char **BKE_sound_get_device_names();
+/**
+ * -=S=- (audio, A5): a device Blender has but doesn't offer here (the Audio Device preference
+ * leaves it out, and a preference saved with it opens the first offered device instead).
+ */
+bool BKE_sound_device_hidden(const char *name);
 
 typedef void (*SoundJackSyncCallback)(Main *bmain, int mode, double time);
 

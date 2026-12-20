@@ -220,6 +220,10 @@ def modules_refresh(*, module_cache=addons_fake_modules):
     modules_stale = set(module_cache.keys())
 
     for path, pkg_id in _paths_with_extension_repos():
+        # -=S=-: an add-ons folder made after the app started (the user's, on a new install) is
+        # listed here but was never put on Python's path, so its add-ons could not be turned on.
+        if not pkg_id:
+            _bpy.utils._sys_path_ensure_append(path)
         for mod_name, mod_path in _bpy.path.module_names(path, package=pkg_id):
             modules_stale.discard(mod_name)
             mod = module_cache.get(mod_name)
@@ -709,6 +713,161 @@ def _bl_info_basis():
         "warning": "",
         "show_expanded": False,
     }
+
+
+
+# -----------------------------------------------------------------------------
+# -=S=-: What a person reads when an add-on can't work (audio, 12-08, the master's task)
+#
+# In the app (the iPad, and the iPad app on a Mac), an add-on that fails to turn on was reported by
+# its bare exception text ("No module named 'scipy'", "[Errno 1] Operation not permitted", a
+# `dlopen(...)` line with the app's container path, "Extension bl_ext.user_default.x is
+# incompatible (...)"): no add-on name, often no meaning. These say it in one sentence with the
+# add-on's own name, never a path or a module path; the traceback still goes to the console.
+
+def _sharit_app():
+    import importlib.util
+    return importlib.util.find_spec("_sharit_frame") is not None
+
+
+def _sharit_addon_name(module_name):
+    """An add-on's name as its row shows it (an extension's manifest name, else `bl_info`)."""
+    # An extension's manifest, read now (the module cache may hold an older version's name).
+    if module_name.startswith(_ext_base_pkg_idname_with_dot):
+        import os
+        import tomllib
+        repo_module, _, pkg_id = module_name[len(_ext_base_pkg_idname_with_dot):].partition(".")
+        for repo in _preferences.extensions.repos:
+            if repo.module == repo_module and repo.directory:
+                try:
+                    with open(os.path.join(repo.directory, pkg_id, _ext_manifest_filename_toml), "rb") as fh:
+                        name = tomllib.load(fh).get("name")
+                    if name:
+                        return name
+                except Exception:
+                    pass
+    mod = addons_fake_modules.get(module_name)
+    if mod is None:
+        for m in modules(refresh=False):
+            if m.__name__ == module_name:
+                mod = m
+                break
+    if mod is not None:
+        try:
+            name = module_bl_info(mod).get("name")
+            if name:
+                return name
+        except Exception:
+            pass
+    return module_name.rpartition(".")[2]
+
+
+def _sharit_starts_program(ex):
+    """The error of starting another program (a subprocess, `os.system`...), which iPadOS refuses."""
+    import errno
+    import os
+    import traceback
+    if isinstance(ex, AttributeError) and getattr(ex, "name", None) in {
+            "system", "fork", "forkpty", "execv", "execve", "execvp", "spawnv", "spawnve", "popen", "posix_spawn"}:
+        import os as _os
+        return getattr(ex, "obj", None) is _os
+    if not (isinstance(ex, PermissionError) and ex.errno == errno.EPERM):
+        return False
+    for frame in traceback.extract_tb(ex.__traceback__):
+        base = os.path.basename(frame.filename)
+        if base in {"subprocess.py", "popen_fork.py", "popen_spawn_posix.py", "pty.py"} or frame.name in {
+                "_execute_child", "_fork_exec", "fork_exec", "posix_spawn", "spawnv", "_spawnvef", "system"}:
+            return True
+    return False
+
+
+def _sharit_compiled_code(ex, module_name):
+    """Compiled code the iPad can't load: a library refused by the loader, or a compiled module
+    (`.so`, `.pyd`, `.dylib`) the add-on ships that Python here doesn't take as a module."""
+    import os
+    import sys
+    text = str(ex)
+    if isinstance(ex, (ImportError, OSError)) and not isinstance(ex, ModuleNotFoundError):
+        if "dlopen(" in text or ".so" in text or ".dylib" in text or "mach-o" in text.lower():
+            return True
+    if isinstance(ex, ModuleNotFoundError) and ex.name:
+        leaf = ex.name.rpartition(".")[2]
+        mod = addons_fake_modules.get(module_name) or sys.modules.get(module_name)
+        path = getattr(mod, "__file__", None)
+        if path:
+            for _dir, _subdirs, files in os.walk(os.path.dirname(path)):
+                for f in files:
+                    if f.startswith(leaf + ".") and f.endswith((".so", ".pyd", ".dylib")):
+                        return True
+    return False
+
+
+def _sharit_scrub(text, module_name, name):
+    """No module path, no file path: the add-on's name, a file's own name."""
+    import re
+    text = text.replace(module_name, name)
+    text = re.sub(r"bl_ext\.\w+\.[\w.]+", name, text)
+    text = re.sub(r"(?:/[^/\s'\"]+)+/([^/\s'\"]+)", r"\1", text)
+    return text
+
+
+def _sharit_enable_error_sentence(module_name, ex):
+    """One sentence for an add-on that could not be turned on."""
+    name = _sharit_addon_name(module_name)
+    start = "\u201c{:s}\u201d could not be turned on: ".format(name)
+    text = str(ex)
+    if isinstance(ex, RuntimeError) and " is incompatible (" in text:
+        reason = text.partition(" is incompatible (")[2].rstrip(")")
+        if reason.startswith("This platform ("):
+            return start + "it isn\u2019t made for iPad."
+        return start + _sharit_scrub(reason, module_name, name).rstrip(".") + "."
+    if _sharit_starts_program(ex):
+        return start + "it tries to start another program, which iPad doesn\u2019t allow."
+    if _sharit_compiled_code(ex, module_name):
+        return start + "it contains compiled code that can\u2019t run on iPad."
+    if isinstance(ex, ModuleNotFoundError) and ex.name:
+        if ex.name == module_name:
+            return start + "its files could not be found."
+        if not (ex.name + ".").startswith(module_name + "."):
+            return start + "it needs the Python module \u201c{:s}\u201d, which -=S=- doesn\u2019t include.".format(
+                ex.name.partition(".")[0])
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "") or type(ex).__name__
+    return start + _sharit_scrub(first, module_name, name).rstrip(".") + "."
+
+
+def _sharit_report_display(text):
+    """Touch's report row and list (the app; `sharit_touch_layout.mm`): a "Python: Traceback ..."
+    report (an add-on's button that failed) as one plain sentence, with the add-on's name when the
+    traceback goes through one: "<name>" tried to start another program, which iPad doesn't
+    allow. / "<name>" ran into an error: <the error's last line>. No traceback, no path. Any other
+    text comes back as it is. The report itself stays Blender's (the Info log and Classic show it
+    whole)."""
+    import re
+    if not text.startswith("Python: Traceback"):
+        return text
+    lines = [line for line in text.splitlines() if line.strip()]
+    # The error's line: the last unindented one before Blender's "Location: ..." line.
+    error = next((line for line in reversed(lines)
+                  if not line.startswith((" ", "\t", "Location:", "Python: Traceback"))), "")
+    kind, _, message = error.partition(": ")
+    if not message:
+        kind, message = "", error
+    # The add-on: the last file of the traceback inside one (a user add-on or an extension).
+    module = None
+    for path in re.findall(r'File "([^"]+)"', text):
+        if (m := re.search(r"/extensions/(\w+)/(\w+)/", path)):
+            module = "{:s}.{:s}.{:s}".format(_ext_base_pkg_idname, m.group(1), m.group(2))
+        elif (m := re.search(r"/scripts/addons(?:_core|_contrib)?/(\w+)", path)):
+            module = m.group(1)
+    name = _sharit_addon_name(module) if module else None
+    # (No add-on in it: Blender's own script, or one of the person's text scripts.)
+    who = "\u201c{:s}\u201d".format(name) if name else "A script"
+    starts = kind == "PermissionError" and "Errno 1]" in message and (
+        "subprocess.py" in text or "_execute_child" in text or "posix_spawn" in text)
+    if starts:
+        return "{:s} tried to start another program, which iPad doesn\u2019t allow.".format(who)
+    message = _sharit_scrub(" ".join(message.split()), module or "\0", name or "")
+    return "{:s} ran into an error: {:s}.".format(who, message.rstrip(".") or kind or "unknown error")
 
 
 def module_bl_info(mod, *, info_basis=None):

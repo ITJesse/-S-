@@ -37,12 +37,12 @@
   "seconds": 0.027
  },
  "scene_instances_10k": {
-  "footprint_grew_mb": 203.0,
+  "footprint_grew_mb": 5.3,
   "materials": 0,
   "meshes": 1,
-  "objects": 10002,
-  "peak_mb": 1906.3,
+  "objects": 3,
+  "peak_mb": 1905.3,
   "polygons": 6,
-  "seconds": 0.612
+  "seconds": 0.179
  }
 }

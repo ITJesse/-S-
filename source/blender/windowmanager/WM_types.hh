@@ -796,6 +796,9 @@ enum {
   WM_IOS_TOUCH_CONTACT = (1 << 4),
   /** A finger drag that started mostly up or down (else mostly sideways). */
   WM_IOS_TOUCH_VERTICAL = (1 << 5),
+  /** -=S=- (12-16) A middle or right button held by the Apple Pencil's squeeze with Shift or
+   * Ctrl: the modifier that chose it is off the press and the release. */
+  WM_IOS_TOUCH_SQUEEZE = (1 << 6),
 };
 
 /**

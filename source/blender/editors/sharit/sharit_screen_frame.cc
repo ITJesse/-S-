@@ -249,11 +249,35 @@ static rcti vert_rect(const ScrArea &area)
   return r;
 }
 
+/** -=S=- (editors, 12-19, the master's decision for Build 9) A Preferences or Project Settings
+ * area a file already holds (made in desktop Blender) is all Blender-drawn, and Touch no longer
+ * offers either as an editor: in Touch it is no editor of the frame's (not the main one, the
+ * drawer's, nor any of the Editors list's rows), so the workspace's next editor shows in its
+ * place. The file's data is left as it is; Preferences stays on the app menu's native sheet.
+ * Desktop is unchanged. */
+static bool area_left_out(const bScreen *screen, const ScrArea &area)
+{
+  if (!ELEM(area.spacetype, SPACE_USERPREF, SPACE_PROJECT) || !frame_active()) {
+    return false;
+  }
+  /* A screen of nothing else (Blender's own Preferences window) keeps it: an empty screen is no
+   * better. */
+  for (const ScrArea &other : screen->areabase) {
+    if (!ELEM(other.spacetype, SPACE_USERPREF, SPACE_PROJECT)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static ScreenRoles screen_roles(const bScreen *screen, const bool picks)
 {
   ScreenRoles roles;
   ScrArea *best_view = nullptr, *best_any = nullptr;
   for (ScrArea &area : const_cast<bScreen *>(screen)->areabase) {
+    if (area_left_out(screen, area)) {
+      continue; /* -=S=- (editors, 12-19) */
+    }
     if (picks && &area == g_main_pick) {
       roles.main = &area; /* The editor the user put full screen (this workspace's). */
     }
@@ -291,8 +315,9 @@ static ScreenRoles screen_roles(const bScreen *screen, const bool picks)
   }
   ScrArea *largest = nullptr;
   for (ScrArea &area : const_cast<bScreen *>(screen)->areabase) {
+    /* -=S=- (editors, 12-19) A left-out area is never the drawer's. */
     if (ELEM(&area, roles.main, roles.outliner, roles.properties) ||
-        area.spacetype == SPACE_VIEW3D)
+        area.spacetype == SPACE_VIEW3D || area_left_out(screen, area))
     {
       continue;
     }
@@ -676,7 +701,18 @@ static bool native_region_registered(const ARegion *region);
 
 bool frame_drawer_sidebar_native(const int spacetype)
 {
-  return spacetype == SPACE_CLIP;
+  /* -=S=- (editors, 12-11) And the Dope Sheet's (`action_drawer_sidebar_set`). */
+  return ELEM(spacetype, SPACE_CLIP, SPACE_ACTION);
+}
+
+/* -=S=- (interface, 12-16, with the master's word) See `ED_sharit_frame.hh`. */
+bool frame_drawer_sidebar_read(const int spacetype)
+{
+  /* (The animation editors first; the Sequencer and the Text Editor follow in their own
+   * patches, each with its measured list.) -=S=- (interface, 12-18, with the master's word, for
+   * Build 9) And the node editors' (as the main one's, editors' run 152): the panels the reader
+   * reads whole, Node > Node left out until it is. */
+  return ELEM(spacetype, SPACE_NLA, SPACE_GRAPH, SPACE_NODE);
 }
 
 bool frame_region_hidden(const ScrArea *area, const ARegion *region)
@@ -700,6 +736,78 @@ bool frame_region_hidden(const ScrArea *area, const ARegion *region)
       return true;
     }
   }
+  if (type == RGN_TYPE_UI && frame_drawer_sidebar_read(area->spacetype)) {
+    /* -=S=- (interface, 12-16, with the master's word: the user's rule of 12-14) The drawer's
+     * editor whose sidebar the bar's Sidebar button shows natively, read by the layout reader
+     * (a panel not read whole is left out of Touch): Blender's own sidebar is not drawn there.
+     * Desktop style keeps it (#frame_active above). */
+    wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+    wmWindow *win = wm ? wm->windows.first() : nullptr;
+    const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+    if (screen && area_role(screen, area) == Role::Drawer) {
+      return true;
+    }
+  }
+  if (ELEM(type, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER) &&
+      !ELEM(area->spacetype, SPACE_IMAGE, SPACE_VIEW3D))
+  {
+    /* -=S=- (interface, 12-18, with the master's word, for Build 9) The drawer's editor's asset
+     * shelf and its header (the Compositor's node groups): left out of Touch for 1.05, until a
+     * native shelf stands in for them. Desktop style keeps them (#frame_active above). The
+     * Image Editor's and the 3D view's have their own rules (below). */
+    wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+    wmWindow *win = wm ? wm->windows.first() : nullptr;
+    const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+    if (screen && area_role(screen, area) == Role::Drawer) {
+      return true;
+    }
+  }
+  if (type == RGN_TYPE_TOOLS && area->spacetype == SPACE_FILE) {
+    /* -=S=- (interface, 12-18, with the master's word, for Build 9) The drawer's File Browser's
+     * bookmarks (System, Favorites, Recent): Blender-drawn, nothing native stands in for them
+     * yet, so left out of Touch for 1.05 (the folder is the header's path). Not the Asset
+     * Browser's catalogs: a native list. */
+    const SpaceFile *sfile = reinterpret_cast<const SpaceFile *>(area->spacedata.first());
+    wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+    wmWindow *win = wm ? wm->windows.first() : nullptr;
+    const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+    if (screen && sfile && sfile->browse_mode == FILE_BROWSE_MODE_FILES &&
+        area_role(screen, area) == Role::Drawer)
+    {
+      return true;
+    }
+  }
+  if (type == RGN_TYPE_TOOL_HEADER && area->spacetype == SPACE_IMAGE) {
+    /* -=S=- (editors, 12-12: decision 40, Image piece 2) The drawer's Image Editor's tool header
+     * (the active tool's and the brush's settings), while its canvas is native: the drawer bar's
+     * Sidebar button shows them (its sidebar's Tool tab, interface's area sidebar set). The main
+     * Image Editor's (piece 2b): the dock's Tool tab shows them (`panel_set_for_tab`). */
+    wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+    wmWindow *win = wm ? wm->windows.first() : nullptr;
+    const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+    const Role role = screen ? area_role(screen, area) : Role::Hidden;
+    if (role == Role::Main ||
+        (role == Role::Drawer &&
+         native_region_registered(BKE_area_find_region_type(area, RGN_TYPE_WINDOW))))
+    {
+      return true;
+    }
+  }
+  if (ELEM(type, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER) &&
+      area->spacetype == SPACE_IMAGE)
+  {
+    /* -=S=- (editors, 12-11: decision 40) The drawer's Image Editor in Paint mode, while its
+     * canvas is native: its brushes are its tool column's Brushes button (`sharit_image_tools.mm`),
+     * as the 3D view's shelf is the tool column's and SHARiT's own view. */
+    wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+    wmWindow *win = wm ? wm->windows.first() : nullptr;
+    const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+    if (screen && area_role(screen, area) == Role::Drawer &&
+        native_region_registered(BKE_area_find_region_type(area, RGN_TYPE_WINDOW)))
+    {
+      return true;
+    }
+  }
   if (ELEM(type, RGN_TYPE_ASSET_SHELF, RGN_TYPE_ASSET_SHELF_HEADER) &&
       !ELEM(area->spacetype, SPACE_VIEW3D, SPACE_PROPERTIES, SPACE_OUTLINER))
   {
@@ -708,8 +816,9 @@ bool frame_region_hidden(const ScrArea *area, const ARegion *region)
     wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
     wmWindow *win = wm ? wm->windows.first() : nullptr;
     const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
-    return screen && frame_main_area(screen) == area &&
-           (!g_show_asset_shelf || blender_hides(region));
+    /* -=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") Never back: the
+     * Editors list offers no "Blender's Asset Shelf" in Touch. */
+    return screen && frame_main_area(screen) == area;
   }
   if (type == RGN_TYPE_HEADER && g_main_header_native &&
       !ELEM(area->spacetype, SPACE_VIEW3D, SPACE_PROPERTIES, SPACE_OUTLINER))
@@ -733,6 +842,31 @@ bool frame_region_hidden(const ScrArea *area, const ARegion *region)
       return true;
     }
   }
+  if (type == RGN_TYPE_TOOL_PROPS && area->spacetype == SPACE_FILE) {
+    /* -=S=- (editors, 12-14: "Fix them first", A3; the master: out of Touch for 1.05, Desktop
+     * keeps it) The Asset Browser's Asset Details (an asset's name, description, tags and
+     * preview): Blender-drawn, and nothing native stands in for it yet, so it is closed and the
+     * native header has no button for it. Not the File Browser's operator options. */
+    const SpaceFile *sfile = reinterpret_cast<const SpaceFile *>(area->spacedata.first());
+    if (sfile && sfile->browse_mode == FILE_BROWSE_MODE_ASSETS) {
+      return true;
+    }
+  }
+  if (type == RGN_TYPE_TOOLS && area->spacetype == SPACE_FILE) {
+    /* -=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") The main File
+     * Browser's bookmarks (System, Favorites, Recent), full screen: Blender-drawn and nothing
+     * native stands in for them yet, so left out of Touch for 1.05, as in the drawer (interface,
+     * 12-18); the folder is the native header's path. Not the Asset Browser's catalogs. */
+    const SpaceFile *sfile = reinterpret_cast<const SpaceFile *>(area->spacedata.first());
+    wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
+    wmWindow *win = wm ? wm->windows.first() : nullptr;
+    const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+    if (screen && sfile && sfile->browse_mode == FILE_BROWSE_MODE_FILES &&
+        frame_main_area(screen) == area)
+    {
+      return true;
+    }
+  }
   if (type == RGN_TYPE_UI && area->spacetype == SPACE_FILE) {
     /* -=S=- (interface, 12-10: decision 40) The File Browser's Directory Path bar (Back, Forward,
      * Parent, the folder, search, display, filter): its header's `path` and `file_view` groups,
@@ -750,9 +884,14 @@ bool frame_region_hidden(const ScrArea *area, const ARegion *region)
       return true;
     }
   }
-  if ((type == RGN_TYPE_UI && area->spacetype == SPACE_ACTION) ||
-      (type == RGN_TYPE_TOOLS && area->spacetype == SPACE_SPREADSHEET))
-  {
+  /* -=S=- (editors, 12-14: "Fix them first") The Spreadsheet's data-set region is no longer
+   * closed here or below: it is the native list (`spreadsheet_dataset_native`), shown and hidden
+   * by Blender's own switch for it (View > Toolbar; the bar's "Data Sets"). */
+  if (type == RGN_TYPE_UI && ELEM(area->spacetype, SPACE_ACTION, SPACE_GRAPH, SPACE_NLA)) {
+    /* -=S=- (editors, 12-11: decision 40) The Graph Editor's and the NLA's sidebars, the same: a
+     * new editor of Blender's has its sidebar open, so one put in the drawer showed Blender's
+     * tab strip ("F-Curve", "Modifiers", "View") at the drawer's right edge
+     * (`test_anim_sidebars_drawer`). */
     /* -=S=- (interface, 12-10: decision 40) In the drawer, the Dope Sheet's sidebar and the
      * Spreadsheet's dataset tree (its header's pickers choose the dataset): closed. Full screen,
      * the Editors list's "Blender's Sidebar" and "Blender's Toolbar" open them, by the main
@@ -768,22 +907,27 @@ bool frame_region_hidden(const ScrArea *area, const ARegion *region)
       !ELEM(area->spacetype, SPACE_VIEW3D, SPACE_PROPERTIES, SPACE_OUTLINER))
   {
     /* Another editor as the main one (the Image Editor in Rendering, a node editor in Shading):
-     * its sidebar is closed until the Editors list's "Blender's Sidebar" opens it, as the 3D
-     * view's is. Its header and toolbar are its interface and stay. */
+     * its header and toolbar are its interface and stay. -=S=- (editors, 12-18; the master:
+     * "nothing Blender-drawn in Touch") Its sidebar is never Blender's: the Editors list's
+     * Sidebar shows it natively (`area_sidebar_set_if_any`). */
     wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
     wmWindow *win = wm ? wm->windows.first() : nullptr;
     const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
-    return screen && frame_main_area(screen) == area && (!g_show_sidebar || blender_hides(region));
+    return screen && frame_main_area(screen) == area;
   }
   if (type == RGN_TYPE_TOOLS &&
-      (ELEM(area->spacetype, SPACE_CLIP, SPACE_SPREADSHEET) ||
+      (ELEM(area->spacetype, SPACE_CLIP, SPACE_IMAGE) ||
        (ELEM(area->spacetype, SPACE_SEQ, SPACE_NODE) &&
-        native_region_registered(BKE_area_find_region_type(area, RGN_TYPE_WINDOW)))))
+        native_region_registered(BKE_area_find_region_type(area, RGN_TYPE_WINDOW))) ||
+       /* -=S=- (editors, 12-13: "Fix them first", A1) The Sequencer's Preview view: its canvas
+        * is the PREVIEW region (the WINDOW one hidden), and the tool column holds its tools as
+        * the main editor. */
+       (area->spacetype == SPACE_SEQ &&
+        native_region_registered(BKE_area_find_region_type(area, RGN_TYPE_PREVIEW)))))
   {
     /* The Movie Clip editor as the main one: its tool region holds panels, not tools (Track,
      * Solve, Mask), and the dock's Tool tab shows them natively with its sidebar's
-     * (`tooltab_clip_editor`); closed as its sidebar is, until the Editors list's "Blender's
-     * Toolbar" opens it. The Video Sequencer and the node editors as the main one: while their
+     * (`tooltab_clip_editor`); closed as its sidebar is. The Video Sequencer and the node editors as the main one: while their
      * native canvas draws, its tool control holds their toolbar's tools, so the toolbar closes
      * the same way; with the canvas off (not the Touch style), Blender's toolbar stays. -=S=-
      * (interface, 12-10: decision 40) The Spreadsheet as the main one: its dataset tree, chosen
@@ -791,13 +935,26 @@ bool frame_region_hidden(const ScrArea *area, const ARegion *region)
     wmWindowManager *wm = G_MAIN ? static_cast<wmWindowManager *>(G_MAIN->wm.first()) : nullptr;
     wmWindow *win = wm ? wm->windows.first() : nullptr;
     const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
+    /* -=S=- (editors, 12-11: decision 40) The Image Editor as the main one: the touch layout's
+     * tool column holds its toolbar's tools (`IMAGE_PT_tools_active`), as the 3D view's. In the
+     * drawer, while its native canvas draws: its canvas's own tool column holds them
+     * (`sharit_image_tools.mm`), as the Sequencer's and the node editors' tool controls. */
+    if (area->spacetype == SPACE_IMAGE) {
+      if (screen && area_role(screen, area) == Role::Drawer) {
+        return native_region_registered(BKE_area_find_region_type(area, RGN_TYPE_WINDOW));
+      }
+      /* -=S=- (editors, 12-18) Never back: no "Blender's Toolbar" in Touch. */
+      return screen && frame_main_area(screen) == area;
+    }
     /* (editors, 12-07: decision 40) The Video Sequencer and the node editors in the drawer: their
      * canvas's tool control holds the toolbar's tools there too (the clip editor's, its bar's
      * Sidebar button: #frame_drawer_sidebar_native, above). */
     if (screen && area_role(screen, area) == Role::Drawer) {
       return true;
     }
-    return screen && frame_main_area(screen) == area && (!g_show_toolbar || blender_hides(region));
+    /* -=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") Never back: the
+     * Editors list offers no "Blender's Toolbar" in Touch. */
+    return screen && frame_main_area(screen) == area;
   }
   if (type == RGN_TYPE_FOOTER && ELEM(area->spacetype, SPACE_TEXT, SPACE_SPREADSHEET)) {
     /* (editors, 12-07: decision 40) The Text Editor's footer (its file and whether it is saved),
@@ -1318,6 +1475,9 @@ int frame_other_areas(const bScreen *screen, ScrArea **r_areas, const int areas_
   }
   for (ScrArea &area : const_cast<bScreen *>(screen)->areabase) {
     const Role role = area_role(screen, &area);
+    if (area_left_out(screen, area)) {
+      continue; /* -=S=- (editors, 12-19) No row of the Editors list, no drawer tab. */
+    }
     if (ELEM(role, Role::Drawer, Role::Hidden) && n < areas_num) {
       r_areas[n++] = &area;
     }
@@ -2007,9 +2167,14 @@ void frame_draw_gaps(wmWindow *win)
     return;
   }
   /* The 3D view's own background: the view seems to run on under the dock (the editors' border
-   * color read as a black band). */
+   * color read as a black band). -=S=- (editors, 12-16) With another editor as the main one
+   * (inset beside the tool column and the dock: a render, Compositing's node editor, an editor put
+   * full screen), that editor's own background: it runs on under the glass columns, as the 3D
+   * view does (the 3D view's gray was a frame around it). */
   float color[4];
-  ui::theme::get_color_type_4fv(TH_BACK, SPACE_VIEW3D, color);
+  const ScrArea *main = frame_main_area(screen);
+  ui::theme::get_color_type_4fv(
+      TH_BACK, (main && frame_area_rounded(main)) ? int(main->spacetype) : SPACE_VIEW3D, color);
   color[3] = 1.0f;
   GPUVertFormat *format = immVertexFormat();
   const uint pos = GPU_vertformat_attr_add(

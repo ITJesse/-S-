@@ -2,17 +2,16 @@
 #
 # SPDX-License-Identifier: GPL-2.0-or-later
 
-"""An add-on's sidebar category the layout reader reads whole shows natively in the dock
-(interface with editors, 12-08; the user's "Blender-drawn today, native after", the native
-half).
+"""An add-on's sidebar category the layout reader reads whole shows natively (interface with
+editors, 12-08; the user's "Blender-drawn today, native after", the native half; route changed
+12-13).
 
-Editors' dock tab for an add-on's category (`test_addon_sidebar.py`) opens Blender's own sidebar
-on it. When the reader (`sharit_layout_reader.cc`) reads every panel of the category whole, the
-same tap shows them in the dock's Properties as native sections instead, read and run in the main
-3D view's sidebar region, as Blender draws and runs them there.
-
-The add-on's tab stays selected while its panels show, as any tab of the rail (iOS's tab bars);
-another tab gives Properties back.
+Until 12-13 the category was a tab in the dock's tab rail and showed in the dock's Properties.
+The user, 12-12: the rail is for Properties' own tabs, not add-ons. The category is reached in
+the native 3D sidebar's More menu (interface, 12-09), which shows its panels natively in the
+sidebar when the reader (`sharit_layout_reader.cc`) reads every panel of it whole, read and run
+in the main 3D view's sidebar region, as Blender draws and runs them there; Default gives the
+sidebar's own tabs back.
 
 The add-on is the test's own (a legacy one-file add-on in the user's add-ons folder): one panel
 in a category of its own (`bl_region_type = 'UI'`, `bl_category`), the object's Pass Index and a
@@ -82,40 +81,34 @@ REMOVE = ("import addon_utils, os\n"
 BUMPS = "result = bpy.context.scene.get('sharit_test_native_bump', 0)"
 
 
-def _tab(b):
-    b.wait_until(lambda: sidebar.rail_tabs(b, text=CATEGORY), timeout=6.0,
-                 what="%r in the rail" % CATEGORY)
-    tab = sidebar.rail_tabs(b, text=CATEGORY)[0]
-    if not tab.reachable:
-        b.scroll_to(b.first(cls="UIScrollView", inside=sidebar.rail(b)), text=CATEGORY,
-                    cls="SKTabButton")
-        tab = sidebar.rail_tabs(b, text=CATEGORY)[0]
-    return tab
+def _side(b, **how):
+    """Views inside the native 3D sidebar."""
+    return b.find(inside=b.one(ident="view3d-sidebar"), shown=False, **how)
 
 
-def test_an_add_ons_sidebar_category_read_whole_shows_natively_in_the_dock(b):
+def test_an_add_ons_sidebar_category_read_whole_shows_natively_from_the_more_menu(b):
     b.py(sidebar.HIDE)
     sidebar._open_properties(b)
     try:
         assert b.py(ENABLE) is True, "the test's add-on is not enabled"
-        b.tap(_tab(b), settle=0.8)
-        b.wait_for(timeout=6.0, text="SHARiT Native Panel", cls="SKSectionHeader")
-        assert b.py(sidebar.SIDEBAR)[0] is False, "Blender's sidebar opened for a category read whole"
+        sidebar.no_addon_in_rail(b, CATEGORY)
+        sidebar.more_pick(b, CATEGORY)
+        b.wait_until(lambda: _side(b, text="SHARiT Native Panel", cls="SKSectionHeader"),
+                     timeout=6.0, what="the add-on's panel natively in the sidebar")
         # Its button runs the add-on's operator, in the 3D view's sidebar (its poll passes).
-        b.tap(b.one(text="Bump", cls="SKButton"), settle=0.6)
+        b.tap(_side(b, text="Bump", cls="SKButton")[0], settle=0.6)
         b.wait_until(lambda: b.py(BUMPS) == 1, timeout=5.0,
-                     what="the add-on's Bump run from the dock")
+                     what="the add-on's Bump run from the sidebar")
         # Its Pass Index sets the object's.
         b.py("bpy.context.object.pass_index = 0\nresult = 0")
-        pf._pad(b, b.one(text="Pass Index", cls="SKNumberField"), ["4", "Done"])
+        pf._pad(b, _side(b, text="Pass Index", cls="SKNumberField")[0], ["4", "Done"])
         b.wait_until(lambda: b.py("result = bpy.context.object.pass_index") == 4,
-                     what="Pass Index 4 from the dock")
-        # Another tab (Object): Properties' own again, the add-on's no longer selected.
-        b.tap(sidebar.rail_tabs(b, text="Object")[0], settle=0.8)
-        b.wait_until(lambda: not b.find(text="SHARiT Native Panel", cls="SKSectionHeader"),
-                     timeout=6.0, what="Properties' own tab back")
-        time.sleep(0.3)
-        assert b.py(sidebar.SIDEBAR)[0] is False
+                     what="Pass Index 4 from the sidebar")
+        # Default: the sidebar's own tabs again.
+        b.system_menu(b.one(ident="view3d-sidebar.more"), pick="Default")
+        b.wait_until(lambda: not _side(b, text="SHARiT Native Panel", cls="SKSectionHeader"),
+                     timeout=6.0, what="the sidebar's own tabs back")
+        sidebar.no_addon_in_rail(b, CATEGORY, settle=0.0)
     finally:
         b.py(REMOVE)
         b.py(sidebar.HIDE)

@@ -18,6 +18,7 @@
 #include <dispatch/dispatch.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -95,6 +96,55 @@ id<MTLBuffer> buffer_ensure(id<MTLDevice> device, id<MTLBuffer> buffer, const si
   return [device newBufferWithLength:std::max<size_t>(size + size / 8, 256)
                              options:MTLResourceStorageModeShared];
 }
+
+/**
+ * -=S=- (sculpt, 12-12): the evaluator compiled ahead. #MTLComputeEvaluator::Create compiles
+ * OpenSubdiv's kernel from its source; the first time after an install (Metal's cache on disk
+ * empty) that took about 0.75 s on the main thread, in the first subdivide or open of a dense
+ * Multires mesh in Sculpt Mode (`notes/sculpt-1212-subdiv-metal-cold.md`). Now it is created on a
+ * utility thread two seconds after the app's first frame is on the screen (GHOST posts
+ * "SharitFirstFrameDrawn"), after the sculpt kernels' compiles have begun
+ * (`sculpt_gpu_warm.hh`). Nothing waits for it: a first use before it is done waits on the
+ * shared mutex for the rest of the compile, as it would have compiled it anyway. One line on
+ * stderr says when it is ready (the bench's tests read it).
+ */
+struct CompileAhead {
+  CompileAhead()
+  {
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:@"SharitFirstFrameDrawn"
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification *) {
+                  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(2.0 * NSEC_PER_SEC)),
+                                 dispatch_get_global_queue(QOS_CLASS_UTILITY, 0),
+                                 ^{
+                                   CompileAhead::run();
+                                 });
+                }];
+  }
+
+  static void run()
+  {
+    static std::once_flag once;
+    std::call_once(once, []() {
+      const auto start = std::chrono::steady_clock::now();
+      MetalShared &shared = metal_shared();
+      bool ready;
+      {
+        std::lock_guard lock(shared.mutex);
+        ready = metal_shared_ensure(shared);
+      }
+      const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - start)
+                          .count();
+      fprintf(stderr,
+              "SHARiT subdiv Metal: evaluator compiled ahead in %lld ms (%s)\n",
+              (long long)ms,
+              ready ? "ready" : "no Metal: the CPU evaluates");
+    });
+  }
+} compile_ahead;
 
 }  // namespace
 

@@ -153,6 +153,7 @@ set(SRC
   engines/gpencil/gpencil_engine_c.cc
   engines/gpencil/gpencil_render.cc
   engines/gpencil/gpencil_shader_fx.cc
+  engines/gpencil/sharit_gp_kept_canvas.cc
   engines/select/select_engine.cc
   engines/select/select_instance.cc
   engines/overlay/overlay_armature.cc
@@ -248,6 +249,7 @@ set(SRC
   engines/gpencil/gpencil_engine.hh
   engines/gpencil/gpencil_engine_private.hh
   engines/gpencil/gpencil_shader.hh
+  engines/gpencil/sharit_gp_kept_canvas.hh
   engines/image/image_batches.hh
   engines/image/image_buffer_cache.hh
   engines/image/image_drawing_mode_image_space.hh

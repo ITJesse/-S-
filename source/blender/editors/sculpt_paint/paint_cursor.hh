@@ -94,6 +94,11 @@ void mesh_cursor_update_and_init(PaintCursorContext &pcontext);
 void mesh_cursor_active_draw(PaintCursorContext &pcontext);
 void mesh_cursor_inactive_draw(PaintCursorContext &pcontext);
 #ifdef WITH_APPLE_CROSSPLATFORM
+/** -=S=-: asks for the brush cursor's own shaders (the falloff gradient) so they compile on
+ * Blender's shader threads before the cursor first needs them. Main thread, the GPU module up. */
+void cursor_shaders_compile_ahead();
+#endif
+#ifdef WITH_APPLE_CROSSPLATFORM
 /**
  * SHARiT's look of the brush cursor (a red ring, the falloff gradient on the surface, a black
  * dot that glides with the Pencil, only a faint ring while stroking): the SHARiT style's in

@@ -1,0 +1,371 @@
+{
+ "brush_items": [
+  [
+   "grease_pencil.vertex_brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "grease_pencil.vertex_brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "grease_pencil.vertex_brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   1,
+   0
+  ],
+  [
+   "brush.scale_size",
+   "LEFT_BRACKET",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "brush.scale_size",
+   "RIGHT_BRACKET",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.context_toggle",
+   "ONE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.context_toggle",
+   "TWO",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.context_toggle",
+   "THREE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "paint.brush_colors_flip",
+   "X",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "paint.sample_color",
+   "X",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.context_toggle",
+   "Q",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.context_toggle",
+   "Q",
+   "PRESS",
+   1,
+   0,
+   1
+  ],
+  [
+   "wm.call_menu",
+   "Y",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "grease_pencil.layer_merge",
+   "M",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "grease_pencil.layer_merge",
+   "M",
+   "PRESS",
+   1,
+   1,
+   0
+  ],
+  [
+   "wm.call_menu",
+   "I",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "grease_pencil.insert_blank_frame",
+   "I",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.call_menu",
+   "I",
+   "PRESS",
+   0,
+   0,
+   1
+  ],
+  [
+   "grease_pencil.delete_frame",
+   "DEL",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.call_panel",
+   "RIGHTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.call_panel",
+   "APP",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.call_asset_shelf_popover",
+   "SPACE",
+   "PRESS",
+   1,
+   0,
+   0
+  ]
+ ],
+ "mode": "VERTEX_GREASE_PENCIL",
+ "tools": [
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin.brush",
+   "items": [],
+   "keymap": null,
+   "label": "Brush"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.blur",
+   "items": [],
+   "keymap": null,
+   "label": "Blur"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.average",
+   "items": [],
+   "keymap": null,
+   "label": "Average"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.smear",
+   "items": [],
+   "keymap": null,
+   "label": "Smear"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.replace",
+   "items": [],
+   "keymap": null,
+   "label": "Replace"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate",
+   "label": "Annotate"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_line",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Line",
+   "label": "Annotate Line"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_polygon",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Polygon",
+   "label": "Annotate Polygon"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_eraser",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Eraser",
+   "label": "Annotate Eraser"
+  }
+ ]
+}

@@ -111,6 +111,9 @@ struct LiveRow {
 @property(nonatomic) BOOL messagePending;
 /** Refreshes that message-bus changes caused (development count). */
 @property(nonatomic) int messageRefreshCount;
+/** -=S=- (editors, 12-12) The tallest its popover may grow to fit its sections (0: the window's
+ * room): the drawer bar's Sidebar popover stays under the main editor's floating row. */
+@property(nonatomic) CGFloat popoverMaxHeight;
 /** Refreshes in place if a message-bus change is pending (returns whether it did). */
 - (BOOL)sk_applyPendingMessagesWithContext:(bContext *)C;
 /** Drops this host's message-bus subscriptions (before it goes away). */

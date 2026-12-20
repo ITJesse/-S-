@@ -24,6 +24,9 @@
 #include "editors/sculpt_paint/mesh/mesh_brush_common.hh"
 #include "editors/sculpt_paint/mesh/sculpt_automask.hh"
 #include "editors/sculpt_paint/mesh/sculpt_intern.hh"
+#ifdef WITH_APPLE_CROSSPLATFORM
+#  include "editors/sculpt_paint/mesh/sculpt_gpu.hh"
+#endif
 
 namespace blender::ed::sculpt_paint::brushes {
 
@@ -121,12 +124,21 @@ void do_displacement_eraser_brush(const Depsgraph &depsgraph,
   MutableSpan<float3> positions = subdiv_ccg.positions;
   const Brush &brush = *BKE_paint_brush_for_read(&sd.paint);
   const float strength = std::min(ss.cache->bstrength, 1.0f);
+  bke::pbvh::Tree &pbvh = *bke::object::pbvh_get(object);
+
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* SHARiT (brushes): on the GPU when it can take the dab (bounds and normals there too). */
+  if (gpu_sculpt::grids_erase_displacement_brush(sd, object, brush, strength, node_mask)) {
+    pbvh.tag_positions_changed(node_mask);
+    pbvh.flush_bounds_to_parents();
+    return;
+  }
+#endif
 
   /* Empty when the cache is off: each dab evaluates its grids. */
   const Span<float3> cached_limit = BKE_subdiv_ccg_limit_positions_begin(subdiv_ccg);
 
   threading::EnumerableThreadSpecific<LocalData> all_tls;
-  bke::pbvh::Tree &pbvh = *bke::object::pbvh_get(object);
   MutableSpan<bke::pbvh::GridsNode> nodes = pbvh.nodes<bke::pbvh::GridsNode>();
   node_mask.foreach_index(
       [&](const int i) {

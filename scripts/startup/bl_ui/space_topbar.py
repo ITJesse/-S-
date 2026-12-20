@@ -234,37 +234,17 @@ class TOPBAR_MT_sharit_menus(Menu):
         layout.menu("TOPBAR_MT_help")
 
 
-class TOPBAR_MT_sharit_interface(Menu):
-    # SHARiT on iOS: the three interfaces, the one in use checked. Another one asks first, then
-    # saves the file and restarts the interface in it (see `wm_ios_native_ui.cc`).
-    bl_label = "Interface"
-
-    @classmethod
-    def poll(cls, _context):
-        return hasattr(bpy.types, "WM_OT_ios_switch_interface")
-
-    def draw(self, context):
-        layout = self.layout
-        layout.operator_context = 'INVOKE_DEFAULT'
-        current = context.preferences.view.interface_style
-        for style, name in (('CLASSIC', "Desktop"), ('TOUCH', "Touch"), ('NATIVE_IOS', "-=S=-")):
-            props = layout.operator(
-                "wm.ios_switch_interface",
-                text=name,
-                icon='CHECKMARK' if style == current else 'BLANK1',
-            )
-            props.style = style
-
-
 class TOPBAR_MT_file_cleanup(Menu):
     bl_label = "Clean Up"
 
-    def draw(self, _context):
+    def draw(self, context):
         layout = self.layout
         layout.separator()
 
         layout.operator("outliner.orphans_purge", text="Purge Unused Data...")
-        layout.operator("outliner.orphans_manage", text="Manage Unused Data...")
+        # -=S=- (editors, 12-15) Left out of Touch for 1.05 (its window is Blender-drawn).
+        if context.preferences.view.interface_style != 'TOUCH':
+            layout.operator("outliner.orphans_manage", text="Manage Unused Data...")
 
 
 class TOPBAR_MT_file(Menu):
@@ -753,6 +733,8 @@ class TOPBAR_MT_render(Menu):
 
         layout.operator("render.view_show", text="View Render")
         layout.operator("render.play_rendered_anim", text="View Animation")
+        # -=S=- (usd, 12-15, issue 6): the last render to the photo library.
+        layout.operator("render.save_to_photos", text="Save to Photos")
 
         layout.separator()
 
@@ -824,10 +806,12 @@ class TOPBAR_MT_window(Menu):
 
         layout = self.layout
 
-        layout.operator("wm.window_new")
-        layout.operator("wm.window_new_main")
+        # -=S=- (editors, 12-15) New Window and New Main Window: left out of Touch for 1.05.
+        if context.preferences.view.interface_style != 'TOUCH':
+            layout.operator("wm.window_new")
+            layout.operator("wm.window_new_main")
 
-        layout.separator()
+            layout.separator()
 
         layout.operator("wm.window_fullscreen_toggle", icon='FULLSCREEN_ENTER')
 
@@ -869,8 +853,10 @@ class TOPBAR_MT_help(Menu):
         show_developer = context.preferences.view.show_developer_ui
 
         # SHARiT: Blender's own pages are labeled as Blender's; support goes to SHARiT, not blender.org.
+        layout.operator("wm.url_open_preset", text="-=S=- Guide", icon='URL').type = 'SHARIT_GUIDE'
         layout.operator("wm.url_open_preset", text="Blender Manual", icon='URL').type = 'MANUAL'
         layout.operator("wm.url_open_preset", text="-=S=- Website").type = 'SHARIT'
+        layout.operator("wm.url_open_preset", text="-=S=- Discord").type = 'SHARIT_DISCORD'
         layout.operator("wm.url_open_preset", text="Source Code").type = 'SHARIT_SOURCE'
         layout.operator("wm.url_open_preset", text="Blender Release Notes").type = 'RELEASE_NOTES'
 
@@ -1113,7 +1099,6 @@ classes = (
     TOPBAR_MT_editor_menus,
     TOPBAR_MT_blender,
     TOPBAR_MT_sharit_menus,
-    TOPBAR_MT_sharit_interface,
     TOPBAR_MT_blender_system,
     TOPBAR_MT_file,
     TOPBAR_MT_file_new,

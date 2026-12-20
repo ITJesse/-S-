@@ -666,9 +666,23 @@ void BKE_sound_init(Main *bmain)
     g_state.device_name = names[0];
 
     /* make sure device is within the bounds of the array */
+    bool found = false;
     for (int i = 0; names[i]; i++) {
-      if (i == U.audiodevice) {
+      if (i == U.audiodevice && !BKE_sound_device_hidden(names[i])) {
         g_state.device_name = names[i];
+        found = true;
+      }
+    }
+    /* -=S=- (audio, A5): a hidden device saved in the preferences (an older one, or carried from
+     * a desktop): the first offered device (the highest priority: CoreAudio), never silence, and
+     * the preference says so. */
+    if (!found) {
+      for (int i = 0; names[i]; i++) {
+        if (!BKE_sound_device_hidden(names[i])) {
+          g_state.device_name = names[i];
+          U.audiodevice = i;
+          break;
+        }
       }
     }
   }
@@ -1304,6 +1318,11 @@ bool BKE_sound_bench_state(Scene *scene, double seconds, SoundBenchState *r_stat
   *r_state = SoundBenchState();
   sound_verify_evaluated_id(&scene->id);
   r_state->device_open = g_state.sound_device != nullptr;
+  if (g_state.device_name) {
+    STRNCPY(r_state->device_name, g_state.device_name);
+  }
+  r_state->device_rate = g_state.initialized_specs.rate;
+  r_state->device_channels = int(g_state.initialized_specs.channels);
   bke::SceneAudioRuntime &audio = scene->runtime->audio;
   if (g_state.sound_device) {
     g_state.sound_device->lock();
@@ -1596,6 +1615,20 @@ float BKE_sound_get_length(Main *bmain, bSound *sound)
     return 0.0f;
   }
   return info.length;
+}
+
+bool BKE_sound_device_hidden(const char *name)
+{
+#  if OS_IOS
+  /* -=S=- (audio, A5; the master, 12-08): OpenAL is left out on the iPad: Apple deprecated it
+   * (iOS 9), it runs over CoreAudio there anyway, and it opens mono at 44.1 kHz whatever is set
+   * (no pan, no 3D sound from Speakers). The backend is still built: to offer it again, return
+   * false here. */
+  return STRPREFIX(name, "OpenAL");
+#  else
+  UNUSED_VARS(name);
+  return false;
+#  endif
 }
 
 char **BKE_sound_get_device_names()
@@ -2083,6 +2116,10 @@ char **BKE_sound_get_device_names()
 {
   static char *names[1] = {nullptr};
   return names;
+}
+bool BKE_sound_device_hidden(const char * /*name*/)
+{
+  return false;
 }
 
 bool BKE_sound_info_get(Main * /*main*/, bSound * /*sound*/, SoundInfo * /*sound_info*/)

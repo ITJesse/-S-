@@ -12,6 +12,7 @@
 
 namespace blender {
 struct ARegion;
+struct ScrArea;
 struct bContext;
 }  // namespace blender
 
@@ -70,5 +71,9 @@ bool graph_channels_region_draw(const bContext *C, ARegion *region);
 bool action_key_at(bContext *C, const int mval[2]);
 bool graph_key_at(bContext *C, const int mval[2]);
 bool nla_strip_at(bContext *C, const int mval[2]);
+
+/** -=S=- (editors, 12-11) The panel set the drawer bar's Sidebar button shows for a Dope Sheet in
+ * the drawer (its sidebar's panels, natively); nullptr for another editor or the Timeline. */
+const char *action_drawer_sidebar_set(const ScrArea *area);
 
 }  // namespace blender::ed::sharit

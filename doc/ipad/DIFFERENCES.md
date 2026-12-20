@@ -6,10 +6,12 @@ interface built from native iPadOS controls, made for fingers and the Apple Penc
 needed to run well on an iPad's Metal GPU.
 
 This page lists what -=S=- changes compared with desktop Blender 5.3, what works differently or
-isn't available yet, and what is planned. Items marked *(new in beta 1.04)* arrived with beta
-1.04, the build on [TestFlight](https://testflight.apple.com/join/xrTsUMHr) and in the
-[latest release](https://github.com/arshlevon/-S-/releases/latest); *(new in beta 1.02)* and
-*(new in beta 1.01)* mark earlier releases.
+isn't available yet, and what is planned. Items marked *(new in beta 1.05)* arrived with beta
+1.05, the current release, in the
+[latest release](https://github.com/arshlevon/-S-/releases/latest) (TestFlight is down for now:
+sideload it or build from source); *(new in beta 1.04)*, *(new in beta 1.02)* and
+*(new in beta 1.01)* mark earlier releases. For every change, release by release, see
+[the -=S=- guide](guide/01-whats-different.md).
 
 ## Running on the iPad
 
@@ -19,11 +21,17 @@ isn't available yet, and what is planned. Items marked *(new in beta 1.04)* arri
   saved on the iPad opens in Blender on a computer and the other way round.
 - **The iPad's Files app.** Open, Save and the welcome screen use native iPadOS sheets and can
   reach files anywhere the Files app can. Recent files survive an app update. A `.blend` opened
-  from another app is edited and saved back in place. *(new in beta 1.01)*
+  from another app is edited and saved back in place. *(new in beta 1.01)* The Desktop style uses
+  the same file picker. *(new in beta 1.05)*
+- **Photos.** Where Blender asks for an image or a movie, it can come from Photos; HEIC pictures
+  arrive readable and upright. Render > Save to Photos saves the last render there. A file that is
+  still downloading, a large file opening, a long import or export and an EEVEE or Workbench
+  render show a wait card instead of freezing the app. *(new in beta 1.05)*
 - **Add-ons and extensions.** Blender's add-ons and extensions install and run: from
   extensions.blender.org in Preferences > Get Extensions, or from a `.zip` or `.py` with
   Preferences > Add-ons > Install from Disk. numpy is included. An add-on's panels are reached
-  from an Add-ons section at the end of a Properties tab and from buttons in the dock. See
+  from an Add-ons section at the end of a Properties tab and from its editor's sidebar (the 3D
+  view sidebar's **More** menu; *new in beta 1.05*). See
   **[Add-ons and extensions](ADDONS.md)**. *(new in beta 1.02)* The panels, popovers and popups
   of an add-on that -=S=- can read whole show as native controls, and a `.zip` or `.py` opened
   with -=S=- from the Files app, or dropped on it, installs after a question.
@@ -70,11 +78,19 @@ across launches and updates. *(Startup Interface: new in beta 1.04)*
 - **Taps for common actions.** A finger tap selects. A two-finger tap is Undo, a three-finger tap
   is Redo. A double tap on an editor's empty canvas frames everything. A long press opens
   Blender's context menu.
+- **Trackball orbit.** With Preferences > Navigation > Orbit Method at Trackball, a finger's
+  orbit, a controller's stick and the on-screen stick turn the view as Blender's trackball does.
+  *(new in beta 1.05)*
+- **A drag starts under the tip.** A move begun by dragging a handle starts where the finger or
+  the Pencil came down, so the handle stays under it. *(new in beta 1.05)*
 - **Pencil squeeze and double tap.** With a selection tool active, a squeeze opens the pie menu;
   a double tap brings back the previous tool. While a modeling or transform tool is in use (Knife,
   Loop Cut, Bevel, a move...), a squeeze confirms it and returns to your last selection tool (in the Knife, the first squeeze
   ends the cut line and the next one makes the cut).
-  *(confirming: new in beta 1.01)* Both follow your Apple Pencil setting in iPadOS.
+  *(confirming: new in beta 1.01)* Both follow your Apple Pencil setting in iPadOS. On the Apple
+  Pencil Pro, hold Shift (on the puck, a controller or a keyboard) and squeeze for Blender's
+  middle button (move the hovering tip to orbit or pan), or Ctrl and squeeze for its right
+  button, in every interface style. *(Shift and Ctrl with a squeeze: new in beta 1.05)*
 - **Context menus on menu rows.** Hover the Pencil over a menu item and squeeze, or rest a finger
   on it for a moment, to get Blender's right-click options such as Add to Quick Favorites.
   *(new in beta 1.01)*
@@ -89,6 +105,12 @@ across launches and updates. *(Startup Interface: new in beta 1.04)*
 
 ### Controls
 
+- **Nothing Blender-drawn in Touch.** Blender's own windows, tooltips and sidebars no longer show
+  in the Touch style. Preferences open as Touch's own sheet, and a render shows in the main editor
+  with a native header and Back. What Touch can't show natively yet is left out of Touch (see
+  below) and is still in the Desktop style. *(new in beta 1.05)*
+- **Native rename.** Rename (F2), a marker's name and a node's label open the iPad's rename
+  sheet. *(new in beta 1.05)*
 - **Native panels, menus and headers.** Properties, the Outliner, modifiers, menus, popovers,
   search, the color picker and the number pad are native iPadOS controls. Settings use Apple's
   layouts (for example, a switch's name on the left and the switch on the right). Text fields in
@@ -140,10 +162,12 @@ across launches and updates. *(Startup Interface: new in beta 1.04)*
   turns into an axis puck: up for Z, right for Y, down for X, like Blender's X, Y and Z keys. Its
   left button frames the selection, with room around it, without moving it, and the transform
   carries on from where your finger is. A tap on its center confirms. *(new in beta 1.04)*
-- **Starts small.** Once shown, the puck is a small dot beside Undo and Redo; tap it to open it,
-  and drag it anywhere. *(new in beta 1.01)*
-- **Hidden at first.** The puck starts hidden; a Puck switch in the Gizmos popover shows it, and
-  the choice is saved. *(hidden at first: new in beta 1.04)*
+- **Starts small.** The puck is a small dot; tap it to open it, and drag it anywhere.
+  *(new in beta 1.01)*
+- **Shown at first.** The puck shows by default as a small dot at the lower left; tap it to open
+  it. A Puck switch in the Gizmos popover hides or shows it, and the choice is saved. A hardware
+  keyboard no longer hides it, and the dot keeps clear of the tool column and the other controls.
+  *(new in beta 1.05; in beta 1.04 it started hidden)*
 
 ### Workspaces and editors
 
@@ -166,7 +190,15 @@ across launches and updates. *(Startup Interface: new in beta 1.04)*
   Editor keep their controls in native bars. *(native bars: new in beta 1.04)*
 - **The 3D view's sidebar** is a native glass panel with Blender's tabs. An add-on's sidebar
   tabs sit behind a **More** button and follow the mode they are made for. *(new in beta 1.04)*
-- **Geometry Nodes.** An Add sheet, a node tool strip, and values set on a node by touch.
+- **Native sidebars.** The Dope Sheet's, Graph Editor's, Drivers', NLA's and the node editors'
+  sidebars open natively from the drawer bar, and full screen from the Editors list. The
+  Sequencer's tools are native columns, the Spreadsheet's data sets and the Asset Browser's
+  catalogs native lists. *(new in beta 1.05)*
+- **Headers fold, then scroll.** A header that doesn't fit folds its groups to their icons, then
+  scrolls; its buttons never overlap. *(new in beta 1.05)*
+- **Geometry Nodes.** An Add sheet, a node tool strip, and values set on a node by touch. A tap on
+  a control inside a node opens just that control: a pull-down its menu, a number the number pad,
+  a checkbox flips. *(tap on a control: new in beta 1.05)*
 - **Menu Search** is in the Edit menu.
 
 ### Game controllers
@@ -184,7 +216,8 @@ across launches and updates. *(Startup Interface: new in beta 1.04)*
   controller's, which helps in tutorials. *(new in beta 1.01)*
 - **Battery at a glance.** A controller icon in Touch's top bar names the connected controller and
   shows its battery when it reports one; Preferences > Navigation > Gamepad shows it too.
-  *(new in beta 1.01)*
+  *(new in beta 1.01)* A controller that connects while the app is idle wakes it.
+  *(new in beta 1.05)*
 
 ## Sculpting and painting
 
@@ -225,18 +258,25 @@ across launches and updates. *(Startup Interface: new in beta 1.04)*
 - **Sound.** Audio plays with the timeline, scrubs, and follows a strip's volume, pan and mute;
   Render Audio, speakers and waveforms work. Opening -=S=- does not stop your music. Playback pauses for a
   call or Siri and when headphones disconnect, and stops when you leave the app.
-  *(new in beta 1.01)*
+  *(new in beta 1.01)* Preferences > System > Sound offers CoreAudio and None and shows the iPad's
+  output. *(new in beta 1.05)*
 
 ## Works differently or not available yet
 
 - **Mouse and trackpad.** A click is a tap and a drag is a one-finger drag. Right and middle
-  buttons and scrolling with a wheel or two fingers don't reach Blender yet.
-- **Some screens still look like Blender.** A few menus and dialogs, tooltips, the add-on panels
-  -=S=- can't read whole, and the sidebars of some editors placed in the drawer can still appear
-  in Blender's own style inside Touch.
-- **Controls inside nodes.** In the node editors, a tap on a control inside a node opens the
-  node's settings panel, where you change it. A tap straight on the control comes in a later
-  build. *(new in beta 1.04)*
+  buttons and scrolling with a wheel or two fingers don't reach Blender yet; they come after beta
+  1.05. With an Apple Pencil Pro, Ctrl or Shift and a squeeze give the right and middle buttons.
+- **Left out of Touch, still in the Desktop style.** What Touch can't show natively yet: some
+  sidebar panels (the Dope Sheet's Sidebar row, the Movie Clip editor's Objects and 2D
+  Stabilization, the Image Editor's Scopes, Node > Node, the Sequencer's Custom Properties), the
+  File and Asset Browser's sidebar full screen and the File Browser's bookmarks (the folder is the
+  native header's path), the Texture Node Editor's tools full screen, the Compositor's asset shelf
+  in the drawer, the Asset Browser's Filter button, Asset Details and online banner, Preferences
+  and Project Settings as editors (a file's area of them is skipped; the file is unchanged), and
+  Close Area, Split, Duplicate Area into New Window, New Window, New Main Window and Manage Unused
+  Data. *(new in beta 1.05)*
+- **Add-on panels -=S=- can't read whole** still show as Blender draws them, when you ask for
+  them.
 - **Add-ons with compiled code.** An add-on that brings compiled libraries for Windows, macOS or
   Linux, or that starts another program, cannot run: iPadOS only runs code that is part of the app.
 - **The Keymap section of Preferences** is not in Touch's Preferences yet; Blender's own
@@ -257,8 +297,8 @@ Planned or in progress, **not done yet**. No dates and no promises: plans change
 what matters.
 
 ### Touch interface
-- **Nothing Blender-styled in Touch:** the remaining menus and dialogs, and the add-on panels
-  that aren't read yet, all as native controls.
+- **Native versions of what is left out of Touch,** and of the add-on panels that aren't read
+  yet.
 - **Playback and keying controls for the animation editors,** as a native bar.
 - **A new home for Menu Search.**
 - **Tool handles sized for a finger and the Pencil,** checked tool by tool.
@@ -273,9 +313,6 @@ what matters.
 - **Portrait orientation.**
 - **3D mouse support** is under consideration.
 - **More controllers checked on real hardware** (Xbox, PlayStation and others).
-
-### Sound
-- **Sound preferences** listing what the iPad has.
 
 ### Sculpting and viewport
 - **Faster dense meshes:** the clipping region in the fast sculpt view, and more multiresolution

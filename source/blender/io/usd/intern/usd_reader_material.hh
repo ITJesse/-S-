@@ -137,6 +137,16 @@ class USDMaterialReader {
                                   bNodeTree *ntree,
                                   const pxr::UsdShadeShader &usd_shader) const;
 
+  /**
+   * -=S=- (U6): a texture on the UsdPreviewSurface `occlusion` input, which the Principled BSDF
+   * has no socket for, kept as an Image Texture node labelled #USD_OCCLUSION_LABEL and connected
+   * to nothing (the material looks as it did); the exporter writes it back as `occlusion`.
+   */
+  void import_occlusion_texture(const pxr::UsdShadeShader &usd_shader,
+                                bNodeTree *ntree,
+                                int column,
+                                NodePlacementContext &ctx) const;
+
   bool set_displacement_node_inputs(bNodeTree *ntree,
                                     bNode *output,
                                     const pxr::UsdShadeShader &usd_shader) const;

@@ -105,6 +105,10 @@ extern const SKPuckLayout SKPuckLayoutPrototype;
  * the host's own placements stop then. */
 @property(nonatomic, readonly) BOOL movedByPerson;
 
+/** -=S=- (editors, 12-18) A finger or the Pencil is on the puck now (a drag or a press under
+ * way): the host leaves its place alone until it lifts. */
+@property(nonatomic, readonly) BOOL touched;
+
 /** Diameter in points (default 170, the prototype's size). */
 @property(nonatomic) CGFloat diameter;
 

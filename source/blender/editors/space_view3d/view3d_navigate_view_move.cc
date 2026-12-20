@@ -110,8 +110,9 @@ static wmOperatorStatus viewmove_invoke(bContext *C, wmOperator *op, const wmEve
 #ifdef WITH_APPLE_CROSSPLATFORM
   /* Only handle inverted events for 3D view interaction on iOS
    * -=S=- (12-09): and the navigation gizmo's hand button (see #viewrotate_invoke). */
+  /* -=S=- (12-16, decision 48): and Blender's middle button (#viewrotate_invoke). */
   if (!(event->flag & WM_EVENT_MULTITOUCH_TWO_FINGERS) &&
-      !ED_view3d_navigate_gizmo_is_modal(CTX_wm_region(C)))
+      !ED_view3d_navigate_gizmo_is_modal(CTX_wm_region(C)) && event->type != MIDDLEMOUSE)
   {
     return OPERATOR_FINISHED;
   }

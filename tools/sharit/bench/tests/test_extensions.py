@@ -1089,3 +1089,326 @@ def test_a_zip_that_is_no_add_on_and_an_unknown_file_say_so_by_name(b):
     row = reports._row(b)
     assert "“drawing.xyz” can't be opened: its format isn't supported" in row, row
     assert "/Users" not in row and "Containers" not in row, row
+
+
+# --- An add-on that can't work on the iPad: what the person reads (the master, 12-08) -----------
+#
+# Four small broken legacy add-ons, written by the test into the user's add-ons folder, each
+# switched on through the native Add-ons page: one sentence with the add-on's own name (never a
+# path, never a module path), the add-on still off in Preferences, and the page's switch off again.
+
+BROKEN = {
+    # module: (name, files, the sentence)
+    "sharit_bench_needs": ("SHARiT Bench Needs", {
+        "sharit_bench_needs.py": "bl_info = {'name': 'SHARiT Bench Needs', 'blender': (4, 2, 0), 'category': 'Development'}\n"
+                                 "import scipy\n"
+                                 "def register():\n    pass\n"
+                                 "def unregister():\n    pass\n"},
+        "\u201cSHARiT Bench Needs\u201d could not be turned on: it needs the Python module \u201cscipy\u201d, "
+        "which -=S=- doesn\u2019t include."),
+    "sharit_bench_compiled": ("SHARiT Bench Compiled", {
+        "sharit_bench_compiled/__init__.py": "bl_info = {'name': 'SHARiT Bench Compiled', 'blender': (4, 2, 0), 'category': 'Development'}\n"
+                                             "from . import _speedups\n"
+                                             "def register():\n    pass\n"
+                                             "def unregister():\n    pass\n",
+        "sharit_bench_compiled/_speedups.cpython-313-darwin.so": b"\xcf\xfa\xed\xfe not a real library " * 64},
+        "\u201cSHARiT Bench Compiled\u201d could not be turned on: it contains compiled code that can\u2019t run on iPad."),
+    "sharit_bench_spawns": ("SHARiT Bench Spawns", {
+        "sharit_bench_spawns.py": "bl_info = {'name': 'SHARiT Bench Spawns', 'blender': (4, 2, 0), 'category': 'Development'}\n"
+                                  "import subprocess, sys\n"
+                                  "def register():\n"
+                                  "    subprocess.run([sys.executable, '-m', 'pip', 'install', 'something'], check=True)\n"
+                                  "def unregister():\n    pass\n"},
+        "\u201cSHARiT Bench Spawns\u201d could not be turned on: it tries to start another program, which iPad "
+        "doesn\u2019t allow."),
+    "sharit_bench_raises": ("SHARiT Bench Raises", {
+        "sharit_bench_raises.py": "bl_info = {'name': 'SHARiT Bench Raises', 'blender': (4, 2, 0), 'category': 'Development'}\n"
+                                  "def register():\n"
+                                  "    raise ValueError('The bench add-on refuses to register')\n"
+                                  "def unregister():\n    pass\n"},
+        "\u201cSHARiT Bench Raises\u201d could not be turned on: The bench add-on refuses to register."),
+}
+# An add-on that turns on, whose operator starts another program when it runs (a "pip install"
+# button), and one whose operator fails otherwise.
+LATER = ("sharit_bench_later", "SHARiT Bench Later", {
+    "sharit_bench_later.py": "bl_info = {'name': 'SHARiT Bench Later', 'blender': (4, 2, 0), 'category': 'Development'}\n"
+                             "import bpy, subprocess, sys\n"
+                             "class SHARIT_OT_bench_later_spawn(bpy.types.Operator):\n"
+                             "    bl_idname = 'sharit_bench_later.spawn'\n"
+                             "    bl_label = 'Bench Later Install Dependencies'\n"
+                             "    def execute(self, context):\n"
+                             "        subprocess.run([sys.executable, '-m', 'pip', 'install', 'something'], check=True)\n"
+                             "        return {'FINISHED'}\n"
+                             "class SHARIT_OT_bench_later_fail(bpy.types.Operator):\n"
+                             "    bl_idname = 'sharit_bench_later.fail'\n"
+                             "    bl_label = 'Bench Later Fail'\n"
+                             "    def execute(self, context):\n"
+                             "        raise ValueError('the bench operator fails')\n"
+                             "classes = (SHARIT_OT_bench_later_spawn, SHARIT_OT_bench_later_fail)\n"
+                             "def menu(self, context):\n"
+                             "    self.layout.operator('sharit_bench_later.spawn')\n"
+                             "    self.layout.operator('sharit_bench_later.fail')\n"
+                             "def register():\n"
+                             "    for c in classes:\n        bpy.utils.register_class(c)\n"
+                             "    bpy.types.VIEW3D_MT_object.append(menu)\n"
+                             "def unregister():\n"
+                             "    bpy.types.VIEW3D_MT_object.remove(menu)\n"
+                             "    for c in classes:\n        bpy.utils.unregister_class(c)\n"})
+
+
+def _broken_write(b, files):
+    """`files` (relative path -> text or bytes) into the user's add-ons folder, then a refresh."""
+    import base64
+    data = {k: base64.b64encode(v if isinstance(v, bytes) else v.encode()).decode() for k, v in files.items()}
+    b.py("import os, base64, addon_utils\n"
+         "_d = bpy.utils.user_resource('SCRIPTS', path='addons', create=True)\n"
+         "for _rel, _b64 in %r.items():\n"
+         "    _p = os.path.join(_d, _rel)\n"
+         "    os.makedirs(os.path.dirname(_p), exist_ok=True)\n"
+         "    open(_p, 'wb').write(base64.b64decode(_b64))\n"
+         "addon_utils.modules_refresh()\n"
+         "result = None" % (data,))
+
+
+def _broken_clean(b, modules):
+    b.py("import os, shutil, sys, addon_utils\n"
+         "_d = bpy.utils.user_resource('SCRIPTS', path='addons')\n"
+         "for _m in %r:\n"
+         "    if _m in bpy.context.preferences.addons:\n"
+         "        addon_utils.disable(_m, default_set=True)\n"
+         "    sys.modules.pop(_m, None)\n"
+         "    shutil.rmtree(os.path.join(_d, _m), ignore_errors=True)\n"
+         "    if os.path.exists(os.path.join(_d, _m + '.py')):\n"
+         "        os.remove(os.path.join(_d, _m + '.py'))\n"
+         "addon_utils.modules_refresh()\n"
+         "bpy.context.window_manager.addon_search = ''\n"
+         "result = None" % (list(modules),))
+
+
+def _switch(b, module):
+    return b.one(ident="addon.enable:" + module)
+
+
+def _switch_on_in_the_page(b, module, name):
+    """The native Add-ons page, narrowed to `name`, its switch tapped; the report row then."""
+    # (The search set as its field sets it: the list narrowed to the add-on, so its switch shows.)
+    b.py("bpy.context.window_manager.addon_search = %r\nresult = None" % name)
+    # (Its rows built again for the search: only its switch listed, and at rest.)
+    b.wait_until(lambda: [v.get("id") for v in b.find(cls="SKSwitch", inside=b.one(ident=prefs.DETAIL), shown=False)
+                          if (v.get("id") or "").startswith("addon.enable:")] == ["addon.enable:" + module],
+                 timeout=6.0, what="the list narrowed to %s" % name)
+    b.wait_still(_switch(b, module))
+    b.tap(_switch(b, module), settle=1.0)
+    b.wait_until(lambda: name in reports._row(b), timeout=8.0, what="the report about %s (%r)" % (name, reports._row(b)))
+    return reports._row(b)
+
+
+def _plain(row):
+    return not any(w in row for w in ("Traceback", "/Users", "Containers", "bl_ext.", "Errno", "dlopen"))
+
+
+def test_an_add_on_that_cannot_work_says_why_in_one_sentence(b):
+    """Four broken add-ons, each switched on in the native Add-ons page: a module the app lacks
+    (scipy), compiled code that can't load, a subprocess in `register()` (a "pip install"), an error
+    in `register()`. Each report is one sentence with the add-on's own name ("<name>" could not be
+    turned on: ...), no traceback, no path, no module path; the add-on stays off in Preferences."""
+    _broken_clean(b, BROKEN)
+    for module, (_name, files, _sentence) in BROKEN.items():
+        _broken_write(b, files)
+    prefs.open_native(b)
+    try:
+        prefs.show_section(b, "Add-ons")
+        for module, (name, _files, sentence) in BROKEN.items():
+            row = _switch_on_in_the_page(b, module, name)
+            assert sentence in row, (module, row)
+            assert _plain(row), (module, row)
+            assert not b.py("result = %r in bpy.context.preferences.addons" % module), module
+    finally:
+        if b.find(ident=prefs.SIDEBAR):
+            prefs.close_native(b)
+        _broken_clean(b, BROKEN)
+
+
+LATE = "sharit_bench_late"
+LATE_NAME = "SHARiT Bench Late"
+
+
+def test_an_add_on_in_a_folder_made_after_the_app_started_turns_on(b):
+    """Run 60 (12-11): on a bench copy with no user add-ons folder, the first add-on a test wrote
+    there was listed by name but its switch said "its files could not be found": Blender puts only
+    the add-on folders that exist at start on Python's path. The same state here (the folder off the
+    path, as when it is made after the app started), then the add-on written, the list refreshed and
+    its switch tapped in the native Add-ons page: it turns on."""
+    _broken_clean(b, [LATE])
+    b.py("import sys, importlib\n"
+         "_d = bpy.utils.user_resource('SCRIPTS', path='addons', create=True)\n"
+         "while _d in sys.path:\n"
+         "    sys.path.remove(_d)\n"
+         "bpy.utils._sys_path_ensure_paths.discard(_d)\n"
+         "sys.path_importer_cache.pop(_d, None)\n"
+         "importlib.invalidate_caches()\n"
+         "result = None")
+    _broken_write(b, {LATE + ".py": "bl_info = {'name': %r, 'blender': (4, 2, 0), 'category': 'Development'}\n"
+                                    "def register():\n    pass\n"
+                                    "def unregister():\n    pass\n" % LATE_NAME})
+    prefs.open_native(b)
+    try:
+        prefs.show_section(b, "Add-ons")
+        b.py("bpy.context.window_manager.addon_search = %r\nresult = None" % LATE_NAME)
+        b.wait_until(lambda: [v.get("id") for v in b.find(cls="SKSwitch", inside=b.one(ident=prefs.DETAIL), shown=False)
+                              if (v.get("id") or "").startswith("addon.enable:")] == ["addon.enable:" + LATE],
+                     timeout=6.0, what="the list narrowed to %s" % LATE_NAME)
+        b.wait_still(_switch(b, LATE))
+        b.tap(_switch(b, LATE), settle=1.0)
+        b.wait_until(lambda: b.py("result = %r in bpy.context.preferences.addons" % LATE) is True, timeout=8.0,
+                     what="%s turned on (the report row: %r)" % (LATE_NAME, reports._row(b)))
+    finally:
+        if b.find(ident=prefs.SIDEBAR):
+            prefs.close_native(b)
+        _broken_clean(b, [LATE])
+        # (The folder back on the path whatever happened, for the tests after this one.)
+        b.py("_d = bpy.utils.user_resource('SCRIPTS', path='addons', create=True)\n"
+             "bpy.utils._sys_path_ensure_append(_d)\nresult = None")
+
+
+def test_known_fault_the_switch_shows_off_after_a_failed_enable(b):
+    """An add-on that fails to turn on stays off, and the native page's switch the person flipped
+    goes back off (-=S=- interface, 12-11). Before, it stayed on: the rows are built again only
+    when `sharit_addons.listing_json()` changes, and it doesn't (off before, off after)."""
+    module = "sharit_bench_raises"
+    name, files, _sentence = BROKEN[module]
+    _broken_clean(b, [module])
+    _broken_write(b, files)
+    prefs.open_native(b)
+    try:
+        prefs.show_section(b, "Add-ons")
+        # As a person does: the name typed into the page's search, then its switch tapped.
+        import test_search as ts
+        b.tap(b.first(cls="SKTextField", inside=b.one(ident=prefs.DETAIL)), settle=0.6)
+        ts.keys(b, name + "{RETURN}")
+        b.wait_for(ident="addon.enable:" + module, timeout=6.0)
+        b.tap(_switch(b, module), settle=1.0)
+        b.wait_until(lambda: name in reports._row(b), timeout=8.0, what="the report (%r)" % reports._row(b))
+        assert not b.py("result = %r in bpy.context.preferences.addons" % module)
+        b.wait_until(lambda: _switch(b, module).get("v") == "0", timeout=3.0,
+                     what="the switch off again (it shows %r)" % _switch(b, module).get("v"))
+    finally:
+        if b.find(ident=prefs.SIDEBAR):
+            prefs.close_native(b)
+        _broken_clean(b, [module])
+
+
+def test_an_add_on_button_that_starts_a_program_says_so_plainly(b):
+    """An add-on that works, whose own buttons fail, run from the menu search as a person runs
+    them: in Touch the report row says it in one plain sentence with the add-on's name, not
+    "Python: Traceback ...": its "Install Dependencies" (a subprocess) "tried to start another
+    program", its other button "ran into an error: <the error's last line>". The report itself
+    stays Blender's: the reports Blender keeps (the Info log's) still hold the whole traceback."""
+    import test_search as ts
+    module, name, files = LATER
+    _broken_clean(b, [module])
+    _broken_write(b, files)
+    try:
+        assert b.py("import addon_utils\nresult = bool(addon_utils.enable(%r, default_set=True))" % module)
+        rows = {}
+        for label in ("Bench Later Install Dependencies", "Bench Later Fail"):
+            ts.open_search(b)
+            ts.keys(b, label)
+            b.wait_until(lambda: any(label in n for _, n in ts.rows(b)), timeout=4.0, what=label)
+            b.tap(next(r for r, n in ts.rows(b) if label in n))
+            b.wait_gone(cls="SHSearchListView")
+            b.wait_until(lambda: reports._row(b), timeout=6.0, what="a report")
+            rows[label] = reports._row(b)
+        spawn = rows["Bench Later Install Dependencies"]
+        assert "“SHARiT Bench Later” tried to start another program, which iPad doesn’t allow." in spawn, spawn
+        assert _plain(spawn), spawn
+        fail = rows["Bench Later Fail"]
+        assert "“SHARiT Bench Later” ran into an error: the bench operator fails." in fail, fail
+        assert _plain(fail), fail
+        # (Blender's own list of reports, as the Info editor holds it.)
+        kept = reports._status(b, "status:reports")
+        assert "Python: Traceback" in kept and "the bench operator fails" in kept, kept[-300:]
+        # A traceback through no add-on (Blender's own script, a text script): "A script".
+        plain = b.py("import addon_utils\n"
+                     "result = addon_utils._sharit_report_display('Python: Traceback (most recent call last):\\n'\n"
+                     "    '  File \"/Users/x/Library/Containers/ABC/Data/Text.py\", line 3, in <module>\\n'\n"
+                     "    'ValueError: the text script fails\\nLocation: /Users/x/Text.py:3')")
+        assert plain == "A script ran into an error: the text script fails.", plain
+    finally:
+        _broken_clean(b, [module])
+
+
+def test_an_extension_that_fails_or_is_not_for_ipad_says_so_in_one_sentence(b):
+    """The same wording for extensions: one installed from disk whose add-on needs a module the
+    app lacks is installed, and the install's report says why it could not be turned on (by its
+    manifest's name); one made only for macOS, put in User Default by hand (as a copy from a
+    desktop would be) and switched on: "<name>" could not be turned on: it isn't made for iPad."""
+    _platform_clean(b)
+    needs = "sharit_bench_ios"
+    name = "%s-1.0.0.zip" % needs
+    with zipfile.ZipFile(os.path.join(_dir(b), name), "w") as f:
+        f.writestr("blender_manifest.toml", (MANIFEST % (needs, "1.0.0")).replace("SHARiT Bench Extension", "SHARiT Bench Needs Ext"))
+        f.writestr("__init__.py", "import scipy\ndef register():\n    pass\ndef unregister():\n    pass\n")
+    try:
+        result = _install(b, name)
+        assert "“SHARiT Bench Needs Ext” could not be turned on: it needs the Python module “scipy”, which -=S=- doesn’t include." in str(result), result
+        assert _plain(str(result)), result
+
+        macos = "sharit_bench_macos"
+        manifest = (MANIFEST % (macos, "1.0.0")).replace("SHARiT Bench Extension", "SHARiT Bench Mac Only") + 'platforms = ["macos-arm64"]\n'
+        enabled = b.py(REPO +
+                       "import os, addon_utils\n"
+                       "_p = os.path.join(_dir, %r)\n"
+                       "os.makedirs(_p, exist_ok=True)\n"
+                       "open(os.path.join(_p, 'blender_manifest.toml'), 'w').write(%r)\n"
+                       "open(os.path.join(_p, '__init__.py'), 'w').write('def register():\\n    pass\\ndef unregister():\\n    pass\\n')\n"
+                       "bpy.ops.extensions.repo_refresh_all()\n"
+                       "try:\n"
+                       "    result = sorted(bpy.ops.preferences.addon_enable(module='bl_ext.user_default.%s'))\n"
+                       "except RuntimeError as ex:\n"
+                       "    result = str(ex)\n" % (macos, manifest, macos))
+        assert "“SHARiT Bench Mac Only” could not be turned on: it isn’t made for iPad." in str(enabled), enabled
+        assert _plain(str(enabled)), enabled
+    finally:
+        _platform_clean(b)
+
+
+def test_known_fault_an_add_on_failing_at_start_shows_as_off(b):
+    """An add-on that was on and fails when the app starts (here its file changed to raise in
+    `register()`) isn't loaded, and the native page shows its switch off (-=S=- interface, 12-11;
+    before, it showed on: the page read Preferences' add-ons alone)."""
+    module = "sharit_bench_legacy"
+    _clean(b)
+    _broken_write(b, {module + ".py": LEGACY})
+    try:
+        assert b.py("import addon_utils\nresult = bool(addon_utils.enable(%r, default_set=True))\n"
+                    "bpy.ops.wm.save_userpref()" % module)
+        _broken_write(b, {module + ".py": LEGACY.replace("def register():\n", "def register():\n    raise ValueError('broken since')\n")})
+        b.quit()
+        b.launch()
+        b.reset()
+        state = b.py("import sys\nresult = [%r in bpy.context.preferences.addons, getattr(sys.modules.get(%r), '__addon_enabled__', False)]"
+                     % (module, module))
+        prefs.open_native(b)
+        prefs.show_section(b, "Add-ons")
+        import test_search as ts
+        b.tap(b.first(cls="SKTextField", inside=b.one(ident=prefs.DETAIL)), settle=0.6)
+        ts.keys(b, "SHARiT Bench Legacy{RETURN}")
+        b.wait_for(ident="addon.enable:" + module, timeout=6.0)
+        shown = _switch(b, module).get("v")
+        prefs.close_native(b)
+        # Not loaded, and the page's switch off. It stays in Preferences' add-ons, as in Blender
+        # (`addon_utils.reset_all` enables without `default_set`): a repaired add-on loads at the
+        # next launch, and Classic stays 1:1 (the master's ruling, 12-11).
+        assert state[1] is False, state
+        assert shown == "0", "loaded: no; the page's switch: %r (in Preferences' add-ons: %r)" % (
+            shown, state[0])
+    finally:
+        if b.find(ident=prefs.SIDEBAR):
+            prefs.close_native(b)
+        b.py("import addon_utils\n"
+             "if %r in bpy.context.preferences.addons:\n"
+             "    addon_utils.disable(%r, default_set=True)\n"
+             "bpy.context.window_manager.addon_search = ''\n"
+             "bpy.ops.wm.save_userpref()\nresult = None" % (module, module))
+        _broken_clean(b, [module])

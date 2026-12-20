@@ -160,8 +160,54 @@ def test_the_puck_option_off_hides_the_controller_too(b):
         _done(b)
 
 
+def _trace_size(b):
+    try:
+        return os.path.getsize(os.path.join(b.run, "sharit_trace.log"))
+    except OSError:
+        return 0
+
+
+def _stick_trace(b, start):
+    """The app's own times of the stick's lift and the orbit's last step since `start`
+    (`dev_bench_orbit`: "stick: end sample sent ..., lift handled ..., last orbit step ...")."""
+    try:
+        with open(os.path.join(b.run, "sharit_trace.log"), "rb") as f:
+            f.seek(start)
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    return [line for line in text.splitlines() if " stick: " in line or " view: " in line][:40]
+
+
+STILL_WITHIN = 1.0
+
+
+def _still(b, limit=STILL_WITHIN):
+    """The view once it rests: read every 0.1 s until two reads in a row agree within 1e-4;
+    (the view, the seconds it took). Never still in `limit` seconds: (None, the seconds)."""
+    began = time.time()
+    last = b.py(VIEW)
+    seen = []
+    while True:
+        time.sleep(0.1)
+        now = b.py(VIEW)
+        seen.append((round(time.time() - began, 2), round(_angle(last, now), 5),
+                     round(abs(now["distance"] - last["distance"]), 5)))
+        if _angle(last, now) < 1e-4:
+            return now, time.time() - began, seen
+        if time.time() - began > limit:
+            return None, time.time() - began, seen
+        last = now
+
+
 def _angle(r0, r1):
-    d = abs(sum(x * y for x, y in zip(r0["rotation"], r1["rotation"])))
+    # -=S=- (editors, 12-18) The two rotations as unit quaternions first: a view left a hair short
+    # of unit length (0.99999975 squared) read as a 0.0014 rad turn from itself, the "slow turn
+    # after the lift" of runs 109, 110 and 129's queue (no turn; the stored rotation never moved).
+    a, c = r0["rotation"], r1["rotation"]
+    na = math.sqrt(sum(x * x for x in a)) or 1.0
+    nc = math.sqrt(sum(x * x for x in c)) or 1.0
+    d = abs(sum(x * y for x, y in zip(a, c))) / (na * nc)
     return 2.0 * math.acos(min(1.0, d))
 
 
@@ -182,16 +228,35 @@ def test_the_on_screen_stick_orbits_the_view_as_the_controllers_stick(b):
 
         mx, my = _mid(c["stick"])
         travel = c["travel"]
+        mark = _trace_size(b)
         _hold(b, [((mx, my), (mx + 0.7 * travel, my))], 800)
-        time.sleep(0.4)
-        by_touch = b.py(VIEW)
+        # (12-16) Stillness is measured, not read once at a fixed 0.4 s: twice on a loaded Mac
+        # the view differed between 0.4 s and 0.9 s after the lift. The app's own times of the
+        # lift and of the orbit's last step say which side was late.
+        by_touch, took, seen = _still(b)
+        if by_touch is None:
+            # (12-16) Once in twelve runs: a slow, steady turn (0.00027 rad a read, no orbit step
+            # after the lift in the app's trace). Read on for 5 s: does it stop, and how far.
+            before = b.py(VIEW)
+            raw = [b.py(VIEW + "result['at'] = _v.as_pointer()\n") for _ in range(3)]
+            time.sleep(5.0)
+            after = b.py(VIEW)
+            assert False, (
+                "the view goes on turning after the lift: not still in %.2f s (the Mac's load "
+                "%.1f); the reads (s, turn since the last read, its distance's change): %r; then "
+                "%.5f rad more in the next 5 s; three reads with the view's address: %r; the "
+                "app's times: %r"
+                % (took, os.getloadavg()[0], seen, _angle(before, after), raw,
+                   _stick_trace(b, mark)))
         a_pad, a_touch = _angle(start, by_pad), _angle(start, by_touch)
         assert a_pad > 0.05, ("the controller's stick didn't turn the view", a_pad)
         assert a_touch > 0.05, ("the on-screen stick didn't turn the view", a_touch)
         assert 0.6 < a_touch / a_pad < 1.6, ("not as far", a_pad, a_touch)
         assert _angle(by_pad, by_touch) < 0.5 * a_pad, ("not the same way", by_pad, by_touch)
         time.sleep(0.5)
-        assert _angle(by_touch, b.py(VIEW)) < 1e-4, "the view goes on turning after the lift"
+        assert _angle(by_touch, b.py(VIEW)) < 1e-4, (
+            "the view turned again after it was still (%.2f s after the lift; load %.1f): %r"
+            % (took, os.getloadavg()[0], _stick_trace(b, mark)))
         assert not _controls(b)["collapsed"], "the stick's touch shrank the puck"
     finally:
         b.gamepad_off()

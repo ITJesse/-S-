@@ -59,8 +59,8 @@ enum class InstancesMode {
   Objects = 1,
   Points = 2,
 };
-/** The importer's default (the user's choice, decision 39; Blender's own behavior until then). */
-constexpr InstancesMode USD_INSTANCES_DEFAULT = InstancesMode::Objects;
+/** The importer's default: Automatic, the user's choice (decision 46, 2026-12-11). */
+constexpr InstancesMode USD_INSTANCES_DEFAULT = InstancesMode::Automatic;
 /** Automatic: the fewest instances of one prototype under one parent that become points. */
 constexpr int USD_INSTANCES_POINTS_MIN = 1000;
 

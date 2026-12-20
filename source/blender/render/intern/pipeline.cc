@@ -57,6 +57,7 @@
 #include "BKE_node_runtime.hh"
 #include "BKE_pointcache.h"
 #include "BKE_report.hh"
+#include "BKE_sharit_render_output.hh" /* -=S=- */
 #include "BKE_scene.hh"
 #include "BKE_sound.hh"
 
@@ -2056,9 +2057,10 @@ void RE_RenderFrame(Render *re,
         });
         BKE_add_template_variables_for_render_path(template_variables, *scene);
 
+        char sharit_base[FILE_MAX]; /* -=S=- (usd, issue 6): the base a render can be written to. */
         const Vector<path_templates::Error> errors = BKE_image_path_from_imformat(
             filepath_override,
-            rd.pic,
+            bke::sharit::render_output_base(rd.pic, relbase, sharit_base),
             relbase,
             &template_variables,
             scene->r.cfra,
@@ -2311,9 +2313,10 @@ static bool do_write_image_or_movie(Render *re,
         });
         BKE_add_template_variables_for_render_path(template_variables, *scene);
 
+        char sharit_base[FILE_MAX]; /* -=S=- (usd, issue 6): the base a render can be written to. */
         const Vector<path_templates::Error> errors = BKE_image_path_from_imformat(
             filepath,
-            scene->r.pic,
+            bke::sharit::render_output_base(scene->r.pic, relbase, sharit_base),
             relbase,
             &template_variables,
             scene->r.cfra,
@@ -2556,9 +2559,10 @@ void RE_RenderAnim(Render *re,
       });
       BKE_add_template_variables_for_render_path(template_variables, *scene);
 
+      char sharit_base[FILE_MAX]; /* -=S=- (usd, issue 6): the base a render can be written to. */
       const Vector<path_templates::Error> errors = BKE_image_path_from_imformat(
           filepath,
-          rd.pic,
+          bke::sharit::render_output_base(rd.pic, BKE_main_blendfile_path(bmain), sharit_base),
           BKE_main_blendfile_path(bmain),
           &template_variables,
           scene->r.cfra,

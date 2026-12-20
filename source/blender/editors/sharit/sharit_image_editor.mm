@@ -130,6 +130,7 @@
 #include "wm_event_system.hh"
 
 #include "sharit_editor_canvas.hh"
+#include "sharit_internal.hh"
 
 
 namespace blender::ed::sharit::canvas {
@@ -3349,6 +3350,7 @@ class ImageDrawer : public ContentDrawer {
 
   void draw(const bContext &C, const ARegion &region, const DrawInfo &info) override
   {
+    image_tools_update(C, region); /* -=S=- (editors, 12-11) In the drawer: its tools. */
     SpaceImage *sima = CTX_wm_space_image(&C);
     Scene *scene = CTX_data_scene(&C);
     if (sima == nullptr || scene == nullptr) {

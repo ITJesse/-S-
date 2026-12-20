@@ -695,7 +695,12 @@ void file_tools_native(const bContext *C, ARegion *region)
   if (C == nullptr || region == nullptr) {
     return;
   }
-  const bool on = CTX_wm_space_file(C) != nullptr && SHARIT_DEV_SWITCH("sharit_files_") &&
+  /* -=S=- (editors, 12-14: "Fix them first", A3) The Asset Browser's catalogs: native in Touch
+   * always (Blender's tool region showed Blender-drawn in the drawer). The File Browser's places
+   * stay behind the development switch, with its main region's list. */
+  const SpaceFile *sfile = CTX_wm_space_file(C);
+  const bool on = sfile != nullptr &&
+                  (sfile->browse_mode == FILE_BROWSE_MODE_ASSETS || SHARIT_DEV_SWITCH("sharit_files_")) &&
                   U.interface_style.style == USER_INTERFACE_STYLE_TOUCH && frame_active();
   canvas::region_draw(*C, *region, on, make_tools_client);
 }

@@ -6,6 +6,10 @@
  * \ingroup imbuf
  */
 
+#if defined(__APPLE__)
+#  include <TargetConditionals.h> /* -=S=- */
+#endif
+
 #include "BLI_map.hh"
 #include "BLI_mutex.hh"
 #include "BLI_path_utils.hh"
@@ -665,7 +669,14 @@ void MOV_validate_output_settings(RenderData *rd, const ImageFormatData *imf)
       ffmpeg_preset_set(rd, FFMPEG_PRESET_H264);
       rd->ffcodecdata.constant_rate_factor = FFM_CRF_MEDIUM;
       rd->ffcodecdata.ffmpeg_preset = FFM_PRESET_GOOD;
+#  if defined(__APPLE__) && TARGET_OS_IOS
+      /* -=S=- (usd, 12-15, issue 6): a scene that never chose a container gets MPEG-4, which
+       * Photos, Files' preview and AirDrop take (Matroska they do not). A file that stores a
+       * container keeps it. */
+      rd->ffcodecdata.type = FFMPEG_MPEG4;
+#  else
       rd->ffcodecdata.type = FFMPEG_MKV;
+#  endif
     }
     if (rd->ffcodecdata.type == FFMPEG_OGG) {
       rd->ffcodecdata.type = FFMPEG_MPEG2;

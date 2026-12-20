@@ -75,6 +75,8 @@
 #include "../sharit_door.hh"
 #include "../sharit_editor_canvas.hh"
 #include "../sharit_internal.hh"
+#include "../../interface/interface_intern.hh" /* Blender's buttons of a node body. */
+#include "sharit_node_layout.hh"
 #include "../../space_node/node_intern.hh" /* NODE_SOCKSIZE */
 #include "sharit_node_intern.hh"
 
@@ -233,6 +235,69 @@ int node_header_symbol_centers(const bNode &node, float r_centers[2], bool r_is_
     count++;
   }
   return count;
+}
+
+/**
+ * (12-11, the node tap) The point in Blender's own layout of a node's buttons that matches `view`
+ * on the native canvas. The canvas draws a body's rows (`BodyRect`, the native layout) where its
+ * own row heights put them, and Blender's buttons of that body stand where Blender's layout put
+ * them (in the region's blocks, never drawn): a row apart on a vector socket (the native X on
+ * Offset's own row). The point keeps its place inside the body: the same share of its width and
+ * height in Blender's buttons of the same socket (an input's body) or of the node (its own
+ * buttons). False when no body or no such buttons are there.
+ */
+static bool node_body_point_in_blender_layout(const ARegion &region,
+                                              const bNodeTree &ntree,
+                                              const bNode &node,
+                                              const float2 view,
+                                              float2 &r_view)
+{
+  for (const BodyRect &body : layout_last_bodies(ntree)) {
+    if (body.node_identifier != node.identifier || body.width <= 0.0f || body.height <= 0.0f ||
+        view.x < body.x || view.x > body.x + body.width || view.y > body.y_top ||
+        view.y < body.y_top - body.height)
+    {
+      continue;
+    }
+    const void *owner = &node;
+    if (is_input_layout_index(body.layout_index)) {
+      const int index = input_index_of_layout_index(body.layout_index);
+      if (index < 0 || index >= node.input_sockets().size()) {
+        return false;
+      }
+      owner = node.input_sockets()[index];
+    }
+    rctf blender = {0.0f, 0.0f, 0.0f, 0.0f};
+    bool any = false;
+    /* (The first block that has them, as #panel_row_open_alone looks: the canvas' layout pass
+     * makes its blocks without ending them.) */
+    for (const ui::Block &block : region.runtime->uiblocks) {
+      if (any) {
+        break;
+      }
+      for (const ui::Button &but : block.buttons()) {
+        if (but.rnapoin.data != owner || but.rnaprop == nullptr) {
+          continue;
+        }
+        if (any) {
+          BLI_rctf_union(&blender, &but.rect);
+        }
+        else {
+          blender = but.rect;
+          any = true;
+        }
+      }
+    }
+    if (!any) {
+      return false;
+    }
+    const float fx = (view.x - body.x) / body.width;
+    const float fy = (body.y_top - view.y) / body.height;
+    r_view = {blender.xmin + fx * BLI_rctf_size_x(&blender),
+              blender.ymax - fy * BLI_rctf_size_y(&blender)};
+    return true;
+  }
+  return false;
 }
 
 bool node_rows_at(const bNode &node, const float2 view)
@@ -844,6 +909,26 @@ class NodeGestures final : public canvas::GestureHandler {
           (node->flag & SELECT) && (node->flag & NODE_ACTIVE) &&
           (no_rows || node_rows_at(*node, t.view)))
       {
+        /* (12-10, the user: build-7 node tap) A tap on a control in the rows opens that control
+         * alone, anchored to its row: a pull-down's menu at once, a number's number pad, a toggle
+         * flipped (#panel_row_open_alone, interface's). Anywhere else on the rows (a label, a
+         * socket's link area, the empty body) the inspector, as before. */
+        if (!no_rows) {
+          /* The point from the touch's place in the native body, taken to the same place in
+           * Blender's buttons of that body (#node_body_point_in_blender_layout), then to region
+           * pixels by the region's own View2D (the function takes it back the same way). (The
+           * touch's own region pixels found the field a row off on the bench, 12-11: Y for Z.) */
+          float2 at = t.view;
+          float2 px;
+          if (!node_body_point_in_blender_layout(*region, ntree, *node, t.view, at)) {
+            at = float2(-1e6f); /* (No body under the finger: nothing of Blender's is there.) */
+          }
+          ui::view2d_view_to_region_fl(&region->v2d, at.x, at.y, &px.x, &px.y);
+          const int xy_region[2] = {int(px.x), int(px.y)};
+          if (panel_row_open_alone(&C, region, xy_region)) {
+            return true;
+          }
+        }
         inspector_open(*region, ntree, *node);
         return true;
       }

@@ -985,15 +985,35 @@ void main()
 }
 )";
 
+/**
+ * The gradient's shader, or nullptr while there is none to draw with.
+ *
+ * -=S=- (12-09; the user: "I don't want to wait to see any sort of response when I sculpt"): the
+ * shader compiles on Blender's own shader threads (#GPU_shader_async_compilation), never here.
+ * It is asked for a moment after the app's first frame (#cursor_shaders_compile_ahead), or by the
+ * cursor's first draw if that comes sooner, and until it is ready the flat disc stands in
+ * (#falloff_surface_unavailable). Compiled where it was first used, it held the Pencil's first
+ * hover over a mesh for about a tenth of a second, once after each install.
+ */
 static gpu::Shader *falloff_surface_shader(const bool in_frame = false)
 {
   static gpu::Shader *shaders[2] = {nullptr, nullptr};
   static bool tried[2] = {false, false};
+  static AsyncCompilationHandle handles[2] = {0, 0};
   gpu::Shader *&shader = shaders[in_frame ? 1 : 0];
   if (tried[in_frame ? 1 : 0]) {
     return shader;
   }
-  tried[in_frame ? 1 : 0] = true;
+  AsyncCompilationHandle &handle = handles[in_frame ? 1 : 0];
+  if (handle != 0) {
+    if (!GPU_shader_async_compilation_is_ready(handle)) {
+      return nullptr;
+    }
+    /* Ready: this only hands it over (nullptr if it didn't compile). */
+    shader = GPU_shader_async_compilation_finalize(handle);
+    tried[in_frame ? 1 : 0] = true;
+    return shader;
+  }
   using namespace gpu::shader;
   /* One interface and one create-info for each variant: each is filled once (filling a shared one
    * again declared `region_co` twice, and the second variant failed to compile). */
@@ -1033,14 +1053,18 @@ static gpu::Shader *falloff_surface_shader(const bool in_frame = false)
   info.vertex_source_generated = in_frame ? falloff_surface_frame_vert : falloff_surface_vert;
   info.fragment_source("gpu_shader_python_base.glsl");
   info.fragment_source_generated = falloff_surface_frag;
-  shader = GPU_shader_create_from_info_python(reinterpret_cast<const GPUShaderCreateInfo *>(&info));
-  return shader;
+  /* What #GPU_shader_create_from_info_python does before it compiles, then the compile on a
+   * shader thread. The info is static: it outlives the compile. */
+  GPU_shader_create_info_python_prepare(reinterpret_cast<GPUShaderCreateInfo *>(&info));
+  handle = GPU_shader_async_compilation(reinterpret_cast<const GPUShaderCreateInfo *>(&info));
+  return nullptr;
 }
 
-/** The surface gradient can't be drawn (no shader): the flat disc stands in. */
-static bool falloff_surface_unavailable()
+/** The surface gradient can't be drawn in this region now (its shader is still compiling, or
+ * failed to): the flat disc stands in. */
+static bool falloff_surface_unavailable(const PaintCursorContext &pcontext)
 {
-  return falloff_surface_shader() == nullptr;
+  return falloff_surface_shader(draw::sharit_frame::is_drawing(pcontext.region)) == nullptr;
 }
 
 static void falloff_surface_draw(const PaintCursorContext &pcontext,
@@ -1209,7 +1233,7 @@ static void main_inactive_cursor_draw(const PaintCursorContext &pcontext)
   const bool native_look = sharit_cursor_look(pcontext);
   /* The flat disc only when the surface gradient can't be drawn (see #falloff_surface_draw). */
   if (native_look && !has_cube_tip && pcontext.mode == PaintMode::Sculpt &&
-      pcontext.is_brush_active && falloff_surface_unavailable())
+      pcontext.is_brush_active && falloff_surface_unavailable(pcontext))
   {
     falloff_gradient_draw(
         *pcontext.brush, pcontext.radius, BKE_brush_alpha_get(pcontext.paint, pcontext.brush));
@@ -1313,6 +1337,14 @@ static void cursor_space_overlays_draw(const PaintCursorContext &pcontext)
       break;
   }
 }
+
+#ifdef WITH_APPLE_CROSSPLATFORM
+void cursor_shaders_compile_ahead()
+{
+  falloff_surface_shader(false);
+  falloff_surface_shader(true);
+}
+#endif
 
 void mesh_cursor_inactive_draw(PaintCursorContext &pcontext)
 {

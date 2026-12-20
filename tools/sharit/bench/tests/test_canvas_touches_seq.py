@@ -275,3 +275,49 @@ def test_a_tap_and_a_double_tap_on_a_strip_are_blenders_clicks(b):
     b.wait_until(lambda: b.py(SELECTED) == ["A"], what="the tap on the image selecting strip A")
     time.sleep(0.5)
     assert len(_steps_after(b, steps)) == 1, _steps_after(b, steps)
+
+
+# -=S=- (editors, 12-13: "Fix them first", A1) The preview's active tool, as Blender's toolbar
+# there reads it (`context.workspace.tools.from_space_sequencer(mode)`).
+PREVIEW_TOOL = (AREA % ("PREVIEW", "PREVIEW")) + (
+    "with bpy.context.temp_override(area=a, region=r):\n"
+    "    _t = bpy.context.workspace.tools.from_space_sequencer('PREVIEW')\n"
+    "result = _t.idname if _t else ''")
+
+
+def test_the_sequencers_tools_are_native_columns_and_blenders_toolbar_is_closed(b):
+    """No Blender-drawn toolbar in the Sequencer (the user, 12-12: "Fix them first"; Blender's
+    SEQUENCE_EDITOR/TOOLS showed in this layout). Its tools are Blender's lists
+    (`SEQUENCER_PT_tools_active`): the main editor's (here the timeline: Select Box, Blade, Slip)
+    in the touch layout's tool column, as the 3D view's and the Image Editor's are; the Preview's
+    (Tweak and the select tools, Cursor, Move, Rotate, Scale, Transform, Sample) in a native
+    column over its canvas, as the drawer's Image Editor has. A tap on Move there sets Blender's
+    Move tool in the preview; the select group's button sets its tool again."""
+    _video_editing(b)
+    column = b.wait_for(ident="sequencer.tools", timeout=6.0)
+    b.wait_until(lambda: b.find(ident="builtin.move", cls="SKButton", inside=b.one(ident="sequencer.tools")),
+                 timeout=6.0, what="the preview's Move tool in its column")
+    ids = {v.get("id") for v in b.find(cls="SKButton", inside=b.one(ident="sequencer.tools"))}
+    for tool in ("builtin.cursor", "builtin.move", "builtin.rotate", "builtin.scale",
+                 "builtin.sample"):
+        assert tool in ids, "%s not in the preview's column (%r)" % (tool, sorted(ids))
+    main = {v.get("id") for v in b.find(cls="SKButton") if (v.get("id") or "").startswith("builtin")} - ids
+    for tool in ("builtin.blade", "builtin.slip"):
+        assert tool in main, "%s not in the tool column (%r)" % (tool, sorted(main))
+    assert not [r for r in b.blender_drawn()
+                if r.get("area") == "SEQUENCE_EDITOR" and r.get("region") == "TOOLS"], \
+        "Blender's Sequencer toolbar shows: %r" % b.blender_drawn()
+    move = b.one(ident="builtin.move", cls="SKButton", inside=b.one(ident="sequencer.tools"))
+    assert move.reachable, move
+    b.tap(move)
+    b.wait_until(lambda: b.py(PREVIEW_TOOL) == "builtin.move", timeout=5.0,
+                 what="Move set from the preview's column (%r)" % b.py(PREVIEW_TOOL))
+    # The select group's button shows the tool Blender remembers for the group (Tweak or one of the
+    # select tools): a tap on it sets that one.
+    select = [v for v in b.find(cls="SKButton", inside=b.one(ident="sequencer.tools"))
+              if (v.get("id") or "").startswith("builtin.select")]
+    assert len(select) == 1, select
+    want = select[0].get("id")
+    b.tap(select[0])
+    b.wait_until(lambda: b.py(PREVIEW_TOOL) == want, timeout=5.0,
+                 what="%s set from the preview's column (%r)" % (want, b.py(PREVIEW_TOOL)))

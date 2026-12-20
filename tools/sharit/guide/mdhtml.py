@@ -1,5 +1,8 @@
 """Small Markdown to HTML converter for the -=S=- guide (headings, paragraphs, lists,
-tables, block quotes, code, bold/italic/code/links, raw HTML lines passed through)."""
+tables, block quotes, code, bold/italic/code/links, raw HTML lines passed through).
+Inline tags such as <mark> (what is new in the current release) and <kbd> pass through, and the
+Markdown inside them is still converted. A paragraph must not start with a tag: such a line is
+taken as raw HTML."""
 import html, re
 
 
@@ -72,6 +75,8 @@ def convert(md, link_map=None):
             continue
         if re.match(r'\s*([-*]|\d+\.) ', L):
             ordered = bool(re.match(r'\s*\d+\. ', L))
+            first = re.match(r'\s*(\d+)\. ', L)
+            start = f' start="{first.group(1)}"' if first and first.group(1) != '1' else ''
             items = []
             while i < len(lines) and (re.match(r'\s*([-*]|\d+\.) ', lines[i]) or (lines[i].startswith('  ') and lines[i].strip())):
                 if re.match(r'\s*([-*]|\d+\.) ', lines[i]):
@@ -80,7 +85,7 @@ def convert(md, link_map=None):
                     items[-1] += ' ' + lines[i].strip()
                 i += 1
             tag = 'ol' if ordered else 'ul'
-            out.append(f'<{tag}>' + ''.join(f'<li>{inline(x)}</li>' for x in items) + f'</{tag}>')
+            out.append(f'<{tag}{start if ordered else ""}>' + ''.join(f'<li>{inline(x)}</li>' for x in items) + f'</{tag}>')
             continue
         if L.startswith('>'):
             buf = []

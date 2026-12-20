@@ -40,6 +40,9 @@
 #include <mach/mach.h>
 #include <thread>
 
+/* -=S=- gp-present (12-10): the speed paths' switches. */
+#include "../../../source/blender/blenlib/BLI_sharit_switch.hh"
+
 /**
  * Development: appends a scene event (an iPad window going away, the app going to the
  * background) with the calling stack to `Documents/scene_events.log`.
@@ -110,6 +113,9 @@ void WM_ios_app_memory_warning(bContext *C);
  * services were reset. */
 void WM_ios_audio_event(bContext *C, int kind, int value);
 int64_t WM_ios_undo_memory(bContext *C);
+/* -=S=- gp-present: implemented in `wm_draw.cc`: the first window's active object is a Grease
+ * Pencil object in Draw Mode (as of the last redraw). */
+bool WM_ios_gp_draw_mode();
 }  // namespace blender
 
 int main_ios_callback(int argc, const char **argv);
@@ -543,6 +549,9 @@ static int perf_thermal_level(bool *r_pretend);
 
 extern "C" bool GPU_ios_dev_switch(const char *prefix);
 extern "C" bool GHOST_iosSharitFrameBench();
+/* -=S=- (gp scoreboard, `BKE_sharit_gp_timing.hh`). */
+extern "C" void SHARIT_gp_timing_presented(double, double, double, double, bool, double);
+extern "C" void SHARIT_gp_timing_add(const char *name, double seconds);
 
 static struct {
   std::mutex mutex;
@@ -566,6 +575,18 @@ static struct {
    * gap between frames drawn back to back, not a pause in drawing). */
   std::vector<std::pair<double, bool>> presented;
   int dropped = 0;
+  /* -=S=- gp-present (12-10): where the Pencil's deliveries land against the loop's turns (main
+   * thread). For each delivery: since the start of the turn before it. For the first delivery a
+   * turn takes: from it to that turn's start, and from that turn's frame callback to the turn's
+   * start (the drawable wait at the frame's start, #drawInMTKView); which kind of frame ran the
+   * turn. `turn_start`: the last turn's start; `phase_pending`: the first delivery no turn took. */
+  double turn_start = 0.0;
+  double phase_pending = 0.0;
+  std::vector<float> since_turn_ms, to_turn_ms, frame_to_turn_ms;
+  int turn_display = 0, turn_prompt = 0, turn_other = 0;
+  /* Presented frames: handed over -> the GPU done with the frame (its last command buffer, the
+   * copy into the drawable) and the GPU done -> on screen (any thread). */
+  std::vector<float> gpu_ms, gpu_to_screen_ms;
 } g_latency;
 
 /** -=S=- (12-08): a script's own measurement (`_sharit_frame.latency()`), in every build: the
@@ -590,6 +611,13 @@ extern "C" void GHOST_iosLatencyPencilSamples(const double oldest, const double 
   }
   const double now = CACurrentMediaTime();
   g_latency.delivery_ms.push_back(float((now - newest) * 1000.0));
+  /* -=S=- gp-present: the delivery's place against the turns. */
+  if (g_latency.turn_start > 0.0) {
+    g_latency.since_turn_ms.push_back(float((now - g_latency.turn_start) * 1000.0));
+  }
+  if (g_latency.phase_pending == 0.0) {
+    g_latency.phase_pending = now;
+  }
   if (g_latency.pencil_pending == 0.0) {
     g_latency.pencil_pending = oldest;
     g_latency.pencil_delivered = now;
@@ -602,6 +630,58 @@ extern "C" void GHOST_iosLatencyPencilEnd()
 {
   g_latency.pencil_pending = 0.0;
   g_latency.pencil_pending_newest = 0.0;
+  g_latency.phase_pending = 0.0;
+}
+
+/** -=S=- gp-present: the GPU finished a presented frame's last command buffer (the copy into the
+ * drawable, `gpu/metal/mtl_context.mm` `present`); any thread. Kept by drawable until it shows. */
+static std::vector<std::pair<const void *, double>> g_latency_gpu_done;
+
+extern "C" void GHOST_iosLatencyGpuDone(const void *drawable, const double gpu_end)
+{
+  if (!latency_on() || drawable == nullptr || gpu_end <= 0.0) {
+    return;
+  }
+  std::lock_guard lock(g_latency.mutex);
+  if (g_latency_gpu_done.size() > 16) {
+    g_latency_gpu_done.erase(g_latency_gpu_done.begin());
+  }
+  g_latency_gpu_done.emplace_back(drawable, gpu_end);
+}
+
+/** (Locked.) The GPU's end for \a drawable, taken; 0 when not known. */
+static double latency_take_gpu_done_locked(const void *drawable)
+{
+  for (auto it = g_latency_gpu_done.begin(); it != g_latency_gpu_done.end(); ++it) {
+    if (it->first == drawable) {
+      const double end = it->second;
+      g_latency_gpu_done.erase(it);
+      return end;
+    }
+  }
+  return 0.0;
+}
+
+/** -=S=- gp-present: a turn starts (#ghost_ios_loop_turn); \a kind 0 the display's frame, 1 a
+ * prompt frame, 2 another (a stopped loop's timer, a second window). */
+static void latency_turn_start(const double now, const int kind)
+{
+  if (!latency_on()) {
+    g_latency.turn_start = 0.0;
+    g_latency.phase_pending = 0.0;
+    return;
+  }
+  g_latency.turn_start = now;
+  if (g_latency.phase_pending == 0.0) {
+    return;
+  }
+  g_latency.to_turn_ms.push_back(float((now - g_latency.phase_pending) * 1000.0));
+  const double frame = g_last_draw_time.load();
+  if (frame > 0.0 && frame <= now) {
+    g_latency.frame_to_turn_ms.push_back(float((now - frame) * 1000.0));
+  }
+  (kind == 0 ? g_latency.turn_display : kind == 1 ? g_latency.turn_prompt : g_latency.turn_other)++;
+  g_latency.phase_pending = 0.0;
 }
 
 /** Whether the frame tick before the current one drew (#GHOST_iosLatencyPresented). */
@@ -663,14 +743,21 @@ extern "C" void GHOST_iosLatencyPresented(const double presented,
                                           const double pencil,
                                           const double pencil_newest,
                                           const bool continuous,
-                                          const double handed_over)
+                                          const double handed_over,
+                                          const void *drawable)
 {
+  SHARIT_gp_timing_presented(presented, step, pencil, pencil_newest, continuous, handed_over); /* -=S=- */
   std::lock_guard lock(g_latency.mutex);
+  const double gpu_end = latency_take_gpu_done_locked(drawable);
   if (presented <= 0.0) {
     g_latency.dropped++;
     return;
   }
   g_latency.presented.emplace_back(presented, continuous);
+  if (handed_over > 0.0 && gpu_end > 0.0) {
+    g_latency.gpu_ms.push_back(float((gpu_end - handed_over) * 1000.0));
+    g_latency.gpu_to_screen_ms.push_back(float((presented - gpu_end) * 1000.0));
+  }
   if (step <= 0.0) {
     return;
   }
@@ -762,6 +849,60 @@ static void latency_clear_locked()
   g_latency.present_ms.clear();
   g_latency.presented.clear();
   g_latency.dropped = 0;
+  g_latency.since_turn_ms.clear();
+  g_latency.to_turn_ms.clear();
+  g_latency.frame_to_turn_ms.clear();
+  g_latency.turn_display = g_latency.turn_prompt = g_latency.turn_other = 0;
+  g_latency.gpu_ms.clear();
+  g_latency.gpu_to_screen_ms.clear();
+}
+
+/** (Locked.) The gaps between frames presented back to back, and the hitches among them (a gap
+ * over 1.5 refreshes; not across a pause in drawing). */
+static int latency_intervals_locked(std::vector<float> &r_intervals)
+{
+  std::sort(g_latency.presented.begin(), g_latency.presented.end());
+  int hitches = 0;
+  /* -=S=- gp-present: the display's own rate when it is below the rate asked for (the Mac bench's
+   * 60 Hz window: every frame was a "hitch" against 120). */
+  NSInteger rate = perf_active_rate();
+  const NSInteger max_rate = UIScreen.mainScreen.maximumFramesPerSecond;
+  if (max_rate > 0 && max_rate < rate) {
+    rate = max_rate;
+  }
+  const double refresh = 1.0 / double(rate);
+  for (size_t i = 1; i < g_latency.presented.size(); i++) {
+    if (!g_latency.presented[i].second) {
+      continue; /* After a pause in drawing. */
+    }
+    const double d = g_latency.presented[i].first - g_latency.presented[i - 1].first;
+    r_intervals.push_back(float(d * 1000.0));
+    hitches += d > 1.5 * refresh ? 1 : 0;
+  }
+  return hitches;
+}
+
+/* -=S=- gp-present (12-10): `gp_storagebuf_wait` (`mtl_storage_buffer.mm`): the direct storage
+ * buffer reads since the last call, by how they waited, and the main thread's time in them. */
+extern "C" void GPU_ios_storagebuf_reads(int *r_full,
+                                         int *r_narrow,
+                                         double *r_full_ms,
+                                         double *r_narrow_ms);
+extern "C" void GPU_ios_storagebuf_numbering(int *r_starts, int *r_cleans);
+static NSString *latency_storage_reads_text()
+{
+  int full = 0, narrow = 0, starts = 0, cleans = 0;
+  double full_ms = 0.0, narrow_ms = 0.0;
+  GPU_ios_storagebuf_reads(&full, &narrow, &full_ms, &narrow_ms);
+  GPU_ios_storagebuf_numbering(&starts, &cleans);
+  return [NSString stringWithFormat:@"; storage reads full %d narrow %d waited ms full %.1f "
+                                    @"narrow %.1f; commit numbering starts %d clean %d",
+                                    full,
+                                    narrow,
+                                    full_ms,
+                                    narrow_ms,
+                                    starts,
+                                    cleans];
 }
 
 /**
@@ -776,14 +917,23 @@ extern "C" void GHOST_iosLatencyProbe(const bool on, char *r_text, const int siz
   if (on) {
     latency_clear_locked();
     g_latency_probe.store(true, std::memory_order_relaxed);
+    (void)latency_storage_reads_text(); /* -=S=- gp-present: counted from here. */
     return;
   }
   g_latency_probe.store(false, std::memory_order_relaxed);
   if (r_text != nullptr && size > 0) {
+    std::vector<float> intervals;
+    const int hitches = latency_intervals_locked(intervals);
     NSString *text = [NSString
         stringWithFormat:@"pencil->screen %@; newest sample->screen %@; sample->delivery %@; "
                          @"delivery->step %@; step->handed over %@; handed over->screen %@; "
-                         @"step->screen %@; frames %zu; dropped %d; stale %d",
+                         @"step->screen %@; frames %zu; dropped %d; stale %d; "
+                         /* -=S=- gp-present (12-10): the delivery against the turns, and the
+                          * present split. */
+                         @"delivery after turn %@; delivery->turn %@; frame->turn %@; "
+                         @"turns display %d prompt %d other %d; "
+                         @"handed over->gpu done %@; gpu done->screen %@; "
+                         @"present interval %@; hitches %d",
                          latency_summary(g_latency.pencil_ms),
                          latency_summary(g_latency.pencil_newest_ms),
                          latency_summary(g_latency.delivery_ms),
@@ -793,7 +943,18 @@ extern "C" void GHOST_iosLatencyProbe(const bool on, char *r_text, const int siz
                          latency_summary(g_latency.step_ms),
                          g_latency.presented.size(),
                          g_latency.dropped,
-                         g_latency.stale];
+                         g_latency.stale,
+                         latency_summary(g_latency.since_turn_ms),
+                         latency_summary(g_latency.to_turn_ms),
+                         latency_summary(g_latency.frame_to_turn_ms),
+                         g_latency.turn_display,
+                         g_latency.turn_prompt,
+                         g_latency.turn_other,
+                         latency_summary(g_latency.gpu_ms),
+                         latency_summary(g_latency.gpu_to_screen_ms),
+                         latency_summary(intervals),
+                         hitches];
+    text = [text stringByAppendingString:latency_storage_reads_text()]; /* -=S=- gp-present. */
     strlcpy(r_text, text.UTF8String, size_t(size));
   }
   latency_clear_locked();
@@ -809,18 +970,8 @@ static void latency_flush()
     return;
   }
   /* Stutter: intervals between presented frames; a hitch is one over 1.5 refreshes. */
-  std::sort(g_latency.presented.begin(), g_latency.presented.end());
   std::vector<float> intervals;
-  int hitches = 0;
-  const double refresh = 1.0 / double(perf_active_rate());
-  for (size_t i = 1; i < g_latency.presented.size(); i++) {
-    if (!g_latency.presented[i].second) {
-      continue; /* After a pause in drawing. */
-    }
-    const double d = g_latency.presented[i].first - g_latency.presented[i - 1].first;
-    intervals.push_back(float(d * 1000.0));
-    hitches += d > 1.5 * refresh ? 1 : 0;
-  }
+  const int hitches = latency_intervals_locked(intervals);
   perf_append([NSString stringWithFormat:@"%.0f latency: step->present %@; pencil->present %@; "
                                          @"dropped %d; present interval %@; hitches %d",
                                          CACurrentMediaTime(),
@@ -1271,6 +1422,28 @@ static bool g_in_prompt_turn = false;
 static double g_prompt_turn_time = 0.0;
 /** When the display last gave the main view a frame of its own (not a prompt one). */
 static double g_display_frame_time = 0.0;
+/** -=S=- gp-present: the display's frame before that one. */
+static double g_display_frame_prev = 0.0;
+
+/**
+ * -=S=- gp-present (12-10): `gp_prompt_pencil` (Grease Pencil Draw Mode only). Prompt frames take
+ * every Pencil delivery, one turn per display frame: a delivery is not left for the display's
+ * next frame (which first waits for a drawable; on the bench a delivery 4 ms after a turn waited
+ * ~13 ms for its step). Blender's rules (a turn within the last 1/120 s takes no prompt frame; a
+ * display frame within 1/120 s of a prompt one runs no turn) become: one prompt frame per display
+ * frame, and a display frame after a prompt one runs no turn. Off: Blender's rules.
+ */
+static bool prompt_pencil_on()
+{
+  return sharit::switch_on("gp_prompt_pencil", false) && blender::WM_ios_gp_draw_mode();
+}
+
+/** -=S=- gp-present (12-10): `gp_two_drawables` (Grease Pencil Draw Mode only): two drawables
+ * in flight, not three (`GHOST_ContextIOS.mm`), so a frame queues one deep for the screen. */
+extern "C" bool GHOST_iosGpTwoDrawables()
+{
+  return sharit::switch_on("gp_two_drawables", false) && blender::WM_ios_gp_draw_mode();
+}
 
 /**
  * F7 step 3: a wake gets its turn at once, not at the display's next frame (up to 33 ms at the
@@ -1287,15 +1460,22 @@ static void loop_prompt_turn_schedule()
   if (g_prompt_pending || g_in_prompt_turn || g_perf.view == nil) {
     return;
   }
-  if (CACurrentMediaTime() - g_main_loop_time < LOOP_PROMPT_FRAME) {
+  /* -=S=- gp-present: `gp_prompt_pencil`, one prompt frame per display frame. */
+  const bool pencil = prompt_pencil_on();
+  if (pencil ? g_prompt_turn_time > g_display_frame_time :
+               CACurrentMediaTime() - g_main_loop_time < LOOP_PROMPT_FRAME)
+  {
     return;
   }
+  const double asked = CACurrentMediaTime();
   g_prompt_pending = true;
   CFRunLoopRef main = CFRunLoopGetMain();
   CFRunLoopPerformBlock(main, kCFRunLoopCommonModes, ^{
     g_prompt_pending = false;
     MTKView *view = g_perf.view;
-    if (view == nil || CACurrentMediaTime() - g_main_loop_time < LOOP_PROMPT_FRAME) {
+    if (view == nil || (pencil ? g_main_loop_time > asked :
+                                 CACurrentMediaTime() - g_main_loop_time < LOOP_PROMPT_FRAME))
+    {
       /* A frame of the display took the wake meanwhile. */
       return;
     }
@@ -1811,6 +1991,23 @@ static void loop_system_wakes_install()
                       loop_wake(LOOP_KIND_SYSTEM);
                     }];
   }
+  /* -=S=- (editors, 12-15) A game controller connecting, or becoming the current one. A
+   * controller is read once per turn (#read_gamepad_state) and keeps the loop turning once a
+   * turn has seen it (`WM_ios_loop_busy`, "gamepad"), but nothing of it woke a stopped loop: the
+   * heartbeat found it up to a second later ("the heartbeat found work (gamepad): a wake is
+   * missing" in perf.log), and a button tapped before that was never seen. */
+  for (NSNotificationName name in @[
+         GCControllerDidConnectNotification,
+         GCControllerDidBecomeCurrentNotification,
+       ])
+  {
+    [center addObserverForName:name
+                        object:nil
+                         queue:NSOperationQueue.mainQueue
+                    usingBlock:^(NSNotification * /*note*/) {
+                      loop_wake(LOOP_KIND_SYSTEM);
+                    }];
+  }
   /* Light and dark, size classes, the display's scale. */
   if (@available(iOS 17.0, *)) {
     [ghost_ios_window_scene
@@ -1918,6 +2115,11 @@ static void ghost_ios_loop_turn(const int caller)
   }
   g_loop.turns[caller]++;
   g_main_loop_time = now;
+  /* -=S=- gp-present: the latency probe's turn record. */
+  latency_turn_start(now,
+                     g_in_prompt_turn                                   ? 1 :
+                     (caller == LOOP_TURN_WINDOW || g_sleep.sleep_turn) ? 2 :
+                                                                          0);
   blender::WM_main_loop_body(blender::C);
 }
 
@@ -1948,6 +2150,7 @@ static bool ghost_ios_window_turn_due(const double now)
 {
   g_last_draw_time = CACurrentMediaTime();
   if (!g_in_prompt_turn && MTKView == g_perf.view) {
+    g_display_frame_prev = g_display_frame_time;
     g_display_frame_time = g_last_draw_time;
   }
   /* SHARiT's own frame renders into this frame's drawable (`GHOST_SharitFrameIOS.mm`). */
@@ -2003,7 +2206,8 @@ static bool ghost_ios_window_turn_due(const double now)
   /* F7 step 3: a prompt frame ran within the last full-rate frame (#loop_prompt_turn_schedule):
    * this display frame is that one's, no second turn. */
   if (!g_in_prompt_turn && g_prompt_turn_time > 0.0 &&
-      CACurrentMediaTime() - g_prompt_turn_time < LOOP_PROMPT_FRAME)
+      (prompt_pencil_on() ? g_prompt_turn_time > g_display_frame_prev : /* -=S=- gp-present. */
+                            CACurrentMediaTime() - g_prompt_turn_time < LOOP_PROMPT_FRAME))
   {
     g_loop.prompt_skips++;
     return;
@@ -2132,6 +2336,7 @@ static bool ghost_ios_window_turn_due(const double now)
     system->current_active_window_->flushDeferredSwapBuffers();
     system->current_active_window_->endFrame();
     g_perf_swap += CACurrentMediaTime() - swap_start;
+    SHARIT_gp_timing_add("ghost.swap", CACurrentMediaTime() - swap_start); /* -=S=- */
   }
   if (!rephase) {
     /* A re-phase leaves these: the next tick takes its drawable first, as this one would have.

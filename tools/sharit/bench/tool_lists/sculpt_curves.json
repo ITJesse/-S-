@@ -1,0 +1,323 @@
+{
+ "brush_items": [
+  [
+   "sculpt_curves.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "sculpt_curves.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "sculpt_curves.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   0,
+   1,
+   0
+  ],
+  [
+   "sculpt_curves.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "curves.set_selection_domain",
+   "ONE",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "curves.set_selection_domain",
+   "TWO",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "wm.radial_control",
+   "F",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "brush.scale_size",
+   "LEFT_BRACKET",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "brush.scale_size",
+   "RIGHT_BRACKET",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "curves.select_all",
+   "A",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "curves.select_all",
+   "A",
+   "PRESS",
+   0,
+   0,
+   1
+  ],
+  [
+   "curves.select_all",
+   "I",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "curves.select_all",
+   "I",
+   "PRESS",
+   0,
+   1,
+   0
+  ],
+  [
+   "curves.select_all",
+   "A",
+   "DOUBLE_CLICK",
+   0,
+   0,
+   0
+  ],
+  [
+   "sculpt_curves.min_distance_edit",
+   "R",
+   "PRESS",
+   0,
+   0,
+   0
+  ],
+  [
+   "sculpt_curves.select_grow",
+   "A",
+   "PRESS",
+   1,
+   0,
+   0
+  ],
+  [
+   "wm.call_asset_shelf_popover",
+   "SPACE",
+   "PRESS",
+   1,
+   0,
+   0
+  ]
+ ],
+ "mode": "SCULPT_CURVES",
+ "tools": [
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin.brush",
+   "items": [],
+   "keymap": null,
+   "label": "Brush"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.selection_paint",
+   "items": [],
+   "keymap": null,
+   "label": "Selection Paint"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.density",
+   "items": [],
+   "keymap": null,
+   "label": "Density"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.add",
+   "items": [],
+   "keymap": null,
+   "label": "Add"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.delete",
+   "items": [],
+   "keymap": null,
+   "label": "Delete"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate",
+   "label": "Annotate"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_line",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Line",
+   "label": "Annotate Line"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_polygon",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Polygon",
+   "label": "Annotate Polygon"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.annotate_eraser",
+   "items": [
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     0,
+     0
+    ],
+    [
+     "gpencil.annotate",
+     "LEFTMOUSE",
+     "PRESS",
+     0,
+     1,
+     0
+    ]
+   ],
+   "keymap": "Generic Tool: Annotate Eraser",
+   "label": "Annotate Eraser"
+  }
+ ]
+}

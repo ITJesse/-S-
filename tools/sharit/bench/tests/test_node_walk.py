@@ -132,11 +132,9 @@ def test_a_node_added_from_the_bar_is_in_sight(b):
 
 
 def test_a_value_typed_on_the_pad_is_set(b):
-    """Set Position selected by a tap, then a tap on its Offset Z field: the inspector with the
-    node's values; a tap on its Z, 1 on the number pad and Done: the offset is (0, 0, 1), the cube
-    is a metre higher, and the inspector is back with the value. (Until 11-30 Done did nothing:
-    the pad opened as a popover of its own in the inspector's place, the inspector closed and
-    freed its rows, the pad's field with them.)"""
+    """Set Position selected by a tap, then a tap on its Offset Z field: the number pad for that
+    field alone (12-10, the user: no inspector first); 1 and Done: the offset is (0, 0, 1) and the
+    cube is a metre higher."""
     _open(b, WITH_SET_POSITION)
     assert b.py(TOP) == 1.0
     b.tap(_item(b, "Node Set Position")["center"])
@@ -147,15 +145,18 @@ def test_a_value_typed_on_the_pad_is_set(b):
     out = _item(b, "Geometry, output of Set Position")["center"]
     pitch = _item(b, "Position, input of Set Position")["center"][1] - \
         _item(b, "Selection, input of Set Position")["center"][1]
+    # (Z: the third of the vector's fields, X on Offset's own row, each the next 0.9 of a
+    # socket's pitch down: Z 1.8 under it, as drawn.)
     b.tap((off[0] + 0.61 * (out[0] - off[0]), off[1] + 1.84 * pitch))
-    z = b.wait_at_rest(text="Offset Z", cls="SKNumberField")
-    b.type_number(z, "1")
-    b.wait_until(lambda: b.py(OFFSET) == [0.0, 0.0, 1.0], what="the offset (0, 0, 1)")
+    # (The pad is in a window of its own: the app's `number_pad_request`.)
+    from test_node_control_alone import _pad
+    b.wait_until(lambda: _pad(b, "read").startswith("pad up"), what="the number pad")
+    assert not b.find(text="Offset Z", cls="SKNumberField"), "the inspector opened first"
+    assert _pad(b, "type:1") == "typed"
+    assert _pad(b, "done") == "applied"
+    b.wait_until(lambda: b.py(OFFSET) != [0.0, 0.0, 0.0], what="the offset set")
+    assert b.py(OFFSET) == [0.0, 0.0, 1.0], ("the tap's component", b.py(OFFSET))
     assert b.py(TOP) == 2.0, b.py(TOP)
-    # The inspector again, with the value, for the next edit.
-    z = b.wait_at_rest(text="Offset Z", cls="SKNumberField")
-    assert z.reachable, z
-    assert "1" in (z.get("v") or ""), z.get("v")
 
 
 def test_a_node_from_a_long_press_is_linked_socket_to_socket(b):

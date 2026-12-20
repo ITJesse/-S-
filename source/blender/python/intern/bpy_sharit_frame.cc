@@ -23,11 +23,13 @@
 #  include <Python.h>
 
 #  include <algorithm>
+#  include <array>
 #  include <chrono>
 #  include <cmath>
 #  include <cstdlib>
 #  include <cstring>
 #  include <string>
+#  include <vector>
 
 #  include "GPU_context.hh"
 #  include "GPU_state.hh"
@@ -38,13 +40,18 @@
 #  include "BKE_context.hh"
 #  include "BKE_image.hh"
 #  include "BKE_screen.hh"
+#  include "BKE_sharit_gp_timing.hh" /* -=S=- */
 #  include "BLI_listbase_iterator.hh"
 #  include "BLI_sharit_switch.hh" /* -=S=- */
+#  include "BLI_utildefines.hh"
 #  include "BKE_sound.hh"
 #  include "BKE_undo_system.hh"
+#  include "BKE_wm_runtime.hh" /* -=S=- (issue 34) ghostwin. */
+#  include "BLI_string.hh"
 #  include "bpy_capi_utils.hh"
 #  include "DNA_screen_types.h"
 #  include "DNA_space_types.h"
+#  include "DNA_userdef_types.h"
 #  include "ED_screen.hh"
 #  include "ED_sharit_frame.hh"
 #  include "WM_types.hh"
@@ -222,6 +229,265 @@ static PyObject *sharit_frame_gp_counter_add(PyObject * /*self*/, PyObject *args
     ::sharit::counter_add(name, n);
   }
   Py_RETURN_NONE;
+}
+
+/* -=S=- live ink (gp-wetink, 12-10): tests and probes of `GHOST_LiveInkIOS.mm`. */
+extern "C" const char *GHOST_iosLiveInkCommand(const char *cmd, const char *arg);
+
+PyDoc_STRVAR(sharit_frame_gp_live_ink_doc,
+             ".. function:: gp_live_ink(cmd, arg=\"\")\n"
+             "\n"
+             "   The Grease Pencil live-ink layer's tests and probes (``help`` lists the\n"
+             "   commands: the switch, stats, a replay, a snapshot).\n"
+             "\n"
+             "   :rtype: str\n");
+static PyObject *sharit_frame_gp_live_ink(PyObject * /*self*/, PyObject *args)
+{
+  const char *cmd = nullptr;
+  const char *arg = "";
+  if (!PyArg_ParseTuple(args, "s|s:gp_live_ink", &cmd, &arg)) {
+    return nullptr;
+  }
+  return PyUnicode_FromString(GHOST_iosLiveInkCommand(cmd, arg));
+}
+
+/* -=S=- (gp rebuild, 12-10): the Grease Pencil scoreboard (`BKE_sharit_gp_timing.hh`). */
+static PyObject *gp_stat_dict(const ::sharit::gp_timing::Stat &s)
+{
+  return Py_BuildValue("{s:i,s:d,s:d,s:d,s:d}",
+                       "n",
+                       s.n,
+                       "p50",
+                       s.p50,
+                       "p95",
+                       s.p95,
+                       "max",
+                       s.max,
+                       "total",
+                       s.total);
+}
+
+static void gp_dict_set(PyObject *dict, const char *key, PyObject *value)
+{
+  PyDict_SetItemString(dict, key, value);
+  Py_DECREF(value);
+}
+
+PyDoc_STRVAR(sharit_frame_gp_measure_doc,
+             R"(.. function:: gp_measure(on)
+
+   The Grease Pencil scoreboard (the gp rebuild's M1-M7), in every build. ``True`` starts a
+   measurement (and the latency probe, ``latency``); ``False`` ends it and returns what was
+   measured since, as a dict:
+
+   - ``pencil_oldest_ms``, ``pencil_newest_ms`` (M1): a presented frame's oldest and newest
+     Pencil sample to its present; ``draw_ms``, ``present_ms``: the step to the frame handed
+     over, handed over to presented.
+   - ``first_ink_ms`` (M2): the Pencil's touch-down to the first frame presented after the
+     stroke's first step.
+   - ``tip_lag_pt`` (M3): at each frame presented with the Pencil down, the distance in points
+     from where the Pencil was at the frame's newest sample to where it was when it showed.
+   - ``fps``, ``frames_down``, ``frame_gap_ms`` (M4): frames presented with the Pencil down, per
+     second; gaps between frames drawn back to back.
+   - ``stages``: each stage's calls in microseconds (M5 ``stroke.extended``, M6 the rest; see
+     ``sharit_gp_timing.cc``); ``gpu_ms``, ``gpu_buffers``, ``gpu_ms_per_frame``: the GPU's busy
+     time (as ``finish()`` counts it; a ``finish()`` in between takes its share).
+   - ``lift_ms``, ``lift_cpu_ms`` (M7): the Pencil's lift to the first frame presented after the
+     stroke's end, and to the end's work done.
+   - ``strokes``, ``samples``, ``frames``, ``dropped``, ``seconds``; ``latency``: the probe's text.
+   Each set of values is ``{"n", "p50", "p95", "max", "total"}``.
+
+   :rtype: dict or None
+)");
+static PyObject *sharit_frame_gp_measure(PyObject * /*self*/, PyObject *arg)
+{
+  const int on = PyObject_IsTrue(arg);
+  if (on == -1) {
+    return nullptr;
+  }
+  if (on) {
+    double gpu_ms;
+    int buffers;
+    GPU_ios_bench_take(&gpu_ms, &buffers);
+    GHOST_iosLatencyProbe(true, nullptr, 0);
+    ::sharit::gp_timing::start();
+    Py_RETURN_NONE;
+  }
+  ::sharit::gp_timing::stop();
+  char text[4096] = "";
+  GHOST_iosLatencyProbe(false, text, sizeof(text));
+  double gpu_ms = 0.0;
+  int buffers = 0;
+  GPU_ios_bench_take(&gpu_ms, &buffers);
+  const ::sharit::gp_timing::Report r = ::sharit::gp_timing::report();
+
+  PyObject *dict = PyDict_New();
+  gp_dict_set(dict, "pencil_oldest_ms", gp_stat_dict(r.pencil_oldest_ms));
+  gp_dict_set(dict, "pencil_newest_ms", gp_stat_dict(r.pencil_newest_ms));
+  gp_dict_set(dict, "draw_ms", gp_stat_dict(r.draw_ms));
+  gp_dict_set(dict, "present_ms", gp_stat_dict(r.present_ms));
+  gp_dict_set(dict, "first_ink_ms", gp_stat_dict(r.first_ink_ms));
+  gp_dict_set(dict, "tip_lag_pt", gp_stat_dict(r.tip_lag_pt));
+  gp_dict_set(dict, "frame_gap_ms", gp_stat_dict(r.frame_gap_ms));
+  gp_dict_set(dict, "lift_ms", gp_stat_dict(r.lift_ms));
+  gp_dict_set(dict, "lift_cpu_ms", gp_stat_dict(r.lift_cpu_ms));
+  gp_dict_set(dict, "fps", PyFloat_FromDouble(r.fps));
+  gp_dict_set(dict, "frames_down", PyLong_FromLong(r.frames_down));
+  gp_dict_set(dict, "strokes", PyLong_FromLong(r.strokes));
+  gp_dict_set(dict, "samples", PyLong_FromLong(r.samples));
+  gp_dict_set(dict, "frames", PyLong_FromLong(r.frames));
+  gp_dict_set(dict, "dropped", PyLong_FromLong(r.dropped));
+  gp_dict_set(dict, "seconds", PyFloat_FromDouble(r.seconds));
+  gp_dict_set(dict, "gpu_ms", PyFloat_FromDouble(gpu_ms));
+  gp_dict_set(dict, "gpu_buffers", PyLong_FromLong(buffers));
+  gp_dict_set(dict,
+              "gpu_ms_per_frame",
+              PyFloat_FromDouble(r.frames > 0 ? gpu_ms / double(r.frames) : 0.0));
+  PyObject *stages = PyDict_New();
+  for (const auto &item : r.stages_us) {
+    gp_dict_set(stages, item.first.c_str(), gp_stat_dict(item.second));
+  }
+  gp_dict_set(dict, "stages", stages);
+  gp_dict_set(dict, "latency", PyUnicode_FromString(text));
+  return dict;
+}
+
+extern "C" void GHOST_iosPencilRecord(bool on);
+extern "C" void GHOST_iosPencilRecordedTouches(void (*each)(void *user,
+                                                           char kind,
+                                                           const double values[7]),
+                                               void *user);
+extern "C" void GHOST_iosPencilRecordedEvents(void (*each)(void *user,
+                                                          char kind,
+                                                          const double values[9]),
+                                              void *user);
+extern "C" bool GHOST_iosPencilReplay(const char *kinds, const double (*values)[9], int count);
+extern "C" void GHOST_iosPencilReplayStop();
+extern "C" bool GHOST_iosPencilReplaying();
+
+PyDoc_STRVAR(sharit_frame_gp_record_doc,
+             R"(.. function:: gp_record(on)
+
+   Records the Apple Pencil (-=S=- gp scoreboard). ``True`` starts (what was recorded before is
+   dropped); ``False`` stops and returns what was recorded:
+   ``{"touches": [(kind, time, x, y, force, max_force, altitude, azimuth), ...],
+   "events": [(kind, time, x, y, button, active, pressure, x_tilt, y_tilt, ios_touch), ...]}``.
+   Touches are UIKit's samples in the window view's points (kind 'b' began, 'c' coalesced, 'p'
+   predicted, 'e' ended, 'x' cancelled); events are the GHOST events the Pencil made (kind 'm'
+   move, 'd' press, 'u' release) in window pixels, as ``gp_replay`` takes them.
+
+   :rtype: dict or None
+)");
+static PyObject *sharit_frame_gp_record(PyObject * /*self*/, PyObject *arg)
+{
+  const int on = PyObject_IsTrue(arg);
+  if (on == -1) {
+    return nullptr;
+  }
+  GHOST_iosPencilRecord(on != 0);
+  if (on) {
+    Py_RETURN_NONE;
+  }
+  PyObject *touches = PyList_New(0);
+  GHOST_iosPencilRecordedTouches(
+      [](void *user, const char kind, const double v[7]) {
+        const char k[2] = {kind, '\0'};
+        PyObject *item = Py_BuildValue(
+            "(sddddddd)", k, v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+        PyList_Append(static_cast<PyObject *>(user), item);
+        Py_DECREF(item);
+      },
+      touches);
+  PyObject *events = PyList_New(0);
+  GHOST_iosPencilRecordedEvents(
+      [](void *user, const char kind, const double v[9]) {
+        const char k[2] = {kind, '\0'};
+        PyObject *item = Py_BuildValue("(sddddddddd)",
+                                       k,
+                                       v[0],
+                                       v[1],
+                                       v[2],
+                                       v[3],
+                                       v[4],
+                                       v[5],
+                                       v[6],
+                                       v[7],
+                                       v[8]);
+        PyList_Append(static_cast<PyObject *>(user), item);
+        Py_DECREF(item);
+      },
+      events);
+  return Py_BuildValue("{s:N,s:N}", "touches", touches, "events", events);
+}
+
+PyDoc_STRVAR(sharit_frame_gp_replay_doc,
+             R"(.. function:: gp_replay(events=None)
+
+   Replays recorded Pencil events (``gp_record(False)["events"]``) into GHOST's queue for the
+   active window, each at its own time from now: everything after UIKit runs as it did for the
+   real stroke. Returns at once (the replay runs from the main queue); ``gp_replay()`` returns
+   whether one is still running, ``gp_replay([])`` stops one.
+
+   :rtype: bool
+)");
+static PyObject *sharit_frame_gp_replay(PyObject * /*self*/, PyObject *args)
+{
+  PyObject *events = nullptr;
+  if (!PyArg_ParseTuple(args, "|O:gp_replay", &events)) {
+    return nullptr;
+  }
+  if (events == nullptr || events == Py_None) {
+    return PyBool_FromLong(GHOST_iosPencilReplaying());
+  }
+  PyObject *seq = PySequence_Fast(events, "gp_replay: a list of events");
+  if (seq == nullptr) {
+    return nullptr;
+  }
+  const Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
+  if (n == 0) {
+    Py_DECREF(seq);
+    GHOST_iosPencilReplayStop();
+    Py_RETURN_FALSE;
+  }
+  std::string kinds(size_t(n), 'm');
+  std::vector<std::array<double, 9>> values(static_cast<size_t>(n));
+  for (Py_ssize_t i = 0; i < n; i++) {
+    const char *kind;
+    double *v = values[i].data();
+    PyObject *tuple = PySequence_Tuple(PySequence_Fast_GET_ITEM(seq, i));
+    if (tuple == nullptr) {
+      Py_DECREF(seq);
+      return nullptr;
+    }
+    const bool parsed = PyArg_ParseTuple(tuple,
+                          "sddddddddd",
+                          &kind,
+                          &v[0],
+                          &v[1],
+                          &v[2],
+                          &v[3],
+                          &v[4],
+                          &v[5],
+                          &v[6],
+                          &v[7],
+                          &v[8]);
+    if (!parsed) {
+      Py_DECREF(tuple);
+      Py_DECREF(seq);
+      return nullptr;
+    }
+    const char k = kind[0];
+    Py_DECREF(tuple);
+    if (!ELEM(k, 'm', 'd', 'u')) {
+      Py_DECREF(seq);
+      PyErr_SetString(PyExc_ValueError, "gp_replay: an event's kind is 'm', 'd' or 'u'");
+      return nullptr;
+    }
+    kinds[size_t(i)] = k;
+  }
+  Py_DECREF(seq);
+  return PyBool_FromLong(GHOST_iosPencilReplay(
+      kinds.c_str(), reinterpret_cast<const double (*)[9]>(values.data()), int(n)));
 }
 
 PyDoc_STRVAR(sharit_frame_latency_doc,
@@ -543,6 +809,9 @@ static PyObject *sharit_frame_canvas_type(PyObject * /*self*/, PyObject *args)
 /* The CoreAudio device's audio session (Audaspace, iOS); absent in a build without it. */
 extern "C" int AUD_coreaudio_ios_session_activations() __attribute__((weak_import));
 extern "C" bool AUD_coreaudio_ios_session_is_active() __attribute__((weak_import));
+extern "C" bool AUD_coreaudio_ios_session_output(
+    char *name, int name_size, double *rate, double *io_seconds, int *channels)
+    __attribute__((weak_import));
 #  ifndef WITH_SHARIT_IPAD
 extern "C" void AUD_coreaudio_ios_bench_post(int what, int value) __attribute__((weak_import));
 #  endif
@@ -554,7 +823,8 @@ PyDoc_STRVAR(sharit_frame_sound_doc,
              "{'device_open', 'playback', 'scrub' ('none', 'playing', 'paused', 'stopped'), "
              "'position' (seconds), 'peak' (each channel's peak of the scene's own mix over "
              "`seconds` from the current frame), 'session_activations' (how often the iPad's audio "
-             "session was activated)}. Nothing is listened to.\n");
+             "session was activated), 'device_name', 'device_rate', 'device_channels' (the device Blender opens and "
+             "its specs)}. Nothing is listened to.\n");
 static PyObject *sharit_frame_sound(PyObject * /*self*/, PyObject *args)
 {
   PyObject *pointer = nullptr;
@@ -580,7 +850,7 @@ static PyObject *sharit_frame_sound(PyObject * /*self*/, PyObject *args)
   const bool session_active = AUD_coreaudio_ios_session_is_active ?
                                   AUD_coreaudio_ios_session_is_active() :
                                   false;
-  return Py_BuildValue("{s:O,s:s,s:s,s:d,s:N,s:i,s:O}",
+  return Py_BuildValue("{s:O,s:s,s:s,s:d,s:N,s:i,s:O,s:s,s:d,s:i}",
                        "device_open",
                        state.device_open ? Py_True : Py_False,
                        "playback",
@@ -594,7 +864,13 @@ static PyObject *sharit_frame_sound(PyObject * /*self*/, PyObject *args)
                        "session_activations",
                        activations,
                        "session_active",
-                       session_active ? Py_True : Py_False);
+                       session_active ? Py_True : Py_False,
+                       "device_name",
+                       state.device_name,
+                       "device_rate",
+                       state.device_rate,
+                       "device_channels",
+                       state.device_channels);
 }
 
 PyDoc_STRVAR(sharit_frame_sound_waveform_doc,
@@ -626,7 +902,50 @@ static PyObject *sharit_frame_sound_waveform(PyObject * /*self*/, PyObject *args
   return Py_BuildValue("{s:i,s:d}", "samples", int(waveform->size() / 3), "peak", double(peak));
 }
 
+PyDoc_STRVAR(sharit_frame_audio_output_doc,
+             ".. function:: audio_output()\n"
+             "\n"
+             "   -=S=- (tests): the iPad's audio output now, as the audio session says (what "
+             "Preferences > System > Sound shows): (route name, sample rate, I/O buffer in "
+             "seconds, output channels), or None without an output route or a CoreAudio device.\n");
+static PyObject *sharit_frame_audio_output(PyObject * /*self*/, PyObject * /*args*/)
+{
+  char name[256] = "";
+  double rate = 0.0, io_seconds = 0.0;
+  int channels = 0;
+  if (AUD_coreaudio_ios_session_output == nullptr ||
+      !AUD_coreaudio_ios_session_output(name, sizeof(name), &rate, &io_seconds, &channels))
+  {
+    Py_RETURN_NONE;
+  }
+  return Py_BuildValue("(sddi)", name, rate, io_seconds, channels);
+}
+
 #  ifndef WITH_SHARIT_IPAD
+PyDoc_STRVAR(sharit_frame_audio_device_saved_doc,
+             ".. function:: audio_device_saved(name)\n"
+             "\n"
+             "   -=S=- (bench tests): puts the device of that name into the Audio Device "
+             "preference as a saved preference file holds it (its index), even one the list "
+             "doesn't offer (OpenAL on the iPad), as an older preference or one carried from a "
+             "desktop would. Returns the index; the sound device is not opened again.\n");
+static PyObject *sharit_frame_audio_device_saved(PyObject * /*self*/, PyObject *args)
+{
+  const char *name = nullptr;
+  if (!PyArg_ParseTuple(args, "s:audio_device_saved", &name)) {
+    return nullptr;
+  }
+  char **names = BKE_sound_get_device_names();
+  for (int i = 0; names[i]; i++) {
+    if (STREQ(names[i], name)) {
+      U.audiodevice = i;
+      return PyLong_FromLong(i);
+    }
+  }
+  PyErr_Format(PyExc_ValueError, "audio_device_saved: no device %s", name);
+  return nullptr;
+}
+
 PyDoc_STRVAR(sharit_frame_audio_post_doc,
              ".. function:: audio_post(what, value)\n"
              "\n"
@@ -654,6 +973,31 @@ PyDoc_STRVAR(sharit_frame_undo_steps_doc,
              "\n"
              "   Blender's undo stack: (names oldest first, the active step's index), so a check undoes "
              "only into steps it pushed itself (tests).\n");
+extern "C" void GHOST_iosBenchViewScale(void *ghost_window, float scale);
+extern "C" float GHOST_iosPixelsPerPoint(void *ghost_window);
+
+PyDoc_STRVAR(sharit_frame_view_scale_doc,
+             ".. function:: view_scale(scale)\n"
+             "\n"
+             "   -=S=- (editors, 12-14: issue 34) Development: the window view's content scale set "
+             "apart from the screen's (0: the screen's again), as Display Zoom makes it on an iPad. "
+             "Returns the window's pixels per point now.\n");
+static PyObject *sharit_frame_view_scale(PyObject * /*self*/, PyObject *arg)
+{
+  const double scale = PyFloat_AsDouble(arg);
+  if (scale == -1.0 && PyErr_Occurred()) {
+    return nullptr;
+  }
+  bContext *C = BPY_context_get();
+  wmWindowManager *wm = C ? CTX_wm_manager(C) : nullptr;
+  wmWindow *win = wm ? static_cast<wmWindow *>(wm->windows.first()) : nullptr;
+  if (win == nullptr || win->runtime == nullptr || win->runtime->ghostwin == nullptr) {
+    Py_RETURN_NONE;
+  }
+  GHOST_iosBenchViewScale(win->runtime->ghostwin, float(scale));
+  return PyFloat_FromDouble(GHOST_iosPixelsPerPoint(win->runtime->ghostwin));
+}
+
 static PyObject *sharit_frame_undo_steps(PyObject * /*self*/, PyObject * /*args*/)
 {
   bContext *C = BPY_context_get();
@@ -1081,10 +1425,16 @@ static PyMethodDef sharit_frame_methods[] = {
     {"drag_cancel_test", sharit_frame_drag_cancel_test, METH_NOARGS, sharit_frame_drag_cancel_test_doc},
     {"drag_feedback_state", sharit_frame_drag_feedback_state, METH_NOARGS, sharit_frame_drag_feedback_state_doc},
     {"undo_steps", sharit_frame_undo_steps, METH_NOARGS, sharit_frame_undo_steps_doc},
+    {"view_scale", sharit_frame_view_scale, METH_O, sharit_frame_view_scale_doc},
     {"sound", sharit_frame_sound, METH_VARARGS, sharit_frame_sound_doc},
     {"sound_waveform", sharit_frame_sound_waveform, METH_VARARGS, sharit_frame_sound_waveform_doc},
+    {"audio_output", sharit_frame_audio_output, METH_NOARGS, sharit_frame_audio_output_doc},
 #  ifndef WITH_SHARIT_IPAD
     {"audio_post", sharit_frame_audio_post, METH_VARARGS, sharit_frame_audio_post_doc},
+    {"audio_device_saved",
+     sharit_frame_audio_device_saved,
+     METH_VARARGS,
+     sharit_frame_audio_device_saved_doc},
 #  endif
     {"canvas_type", sharit_frame_canvas_type, METH_VARARGS, sharit_frame_canvas_type_doc},
     {"canvas_info", sharit_frame_canvas_info, METH_O, sharit_frame_canvas_info_doc},
@@ -1107,6 +1457,10 @@ static PyMethodDef sharit_frame_methods[] = {
      METH_VARARGS | METH_KEYWORDS,
      sharit_frame_gp_counters_doc},
     {"gp_counter_add", sharit_frame_gp_counter_add, METH_VARARGS, sharit_frame_gp_counter_add_doc},
+    {"gp_live_ink", sharit_frame_gp_live_ink, METH_VARARGS, sharit_frame_gp_live_ink_doc},
+    {"gp_measure", sharit_frame_gp_measure, METH_O, sharit_frame_gp_measure_doc},
+    {"gp_record", sharit_frame_gp_record, METH_O, sharit_frame_gp_record_doc},
+    {"gp_replay", sharit_frame_gp_replay, METH_VARARGS, sharit_frame_gp_replay_doc},
     {"gpencil_stroke_split",
      sharit_frame_gpencil_stroke_split,
      METH_VARARGS,

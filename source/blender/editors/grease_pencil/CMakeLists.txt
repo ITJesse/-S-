@@ -42,8 +42,10 @@ set(SRC
   intern/grease_pencil_utils.cc
   intern/grease_pencil_vertex_paint.cc
   intern/grease_pencil_weight_paint.cc
+  intern/sharit_gp_live_ink.cc
 
   intern/grease_pencil_segments_intern.hh
+  intern/sharit_gp_live_ink.hh
 )
 
 set(LIB

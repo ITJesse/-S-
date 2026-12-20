@@ -504,6 +504,12 @@ class PREFERENCES_OT_addon_enable(Operator):
             # Only show a single exception instead of the full trace-back,
             # developers can debug using information printed in the console.
             nonlocal err_str
+            # -=S=-: in the app, one sentence with the add-on's name (`addon_utils`), from the
+            # first error (the one that stopped it; a refresh after it may add more).
+            if addon_utils._sharit_app():
+                if not err_str:
+                    err_str = addon_utils._sharit_enable_error_sentence(module_name, ex)
+                return
             err_str = str(ex)
 
         # Refreshing wheels can be slow, use the wait cursor.

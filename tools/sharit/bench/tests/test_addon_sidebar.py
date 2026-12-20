@@ -1,18 +1,19 @@
-"""An add-on's sidebar category is a button in the dock's tab rail (editors, 12-08).
+"""An add-on's sidebar category is reached where Blender's sidebar has it, not in the dock's tab
+rail (editors, 12-08; changed 12-13).
 
-The user, 12-08: "Blender-drawn today, native after". An add-on's panels must be reachable in
-Touch today, drawn by Blender, after a tap. Before this, an add-on's N-sidebar tabs (Fast64's
-Fast64, SM64, Z64, MK64) could only be reached from Editors > Blender's Own > Blender's Sidebar,
-which no tester found.
+12-08 (the user: "Blender-drawn today, native after"): an add-on's N-sidebar categories (Fast64's
+Fast64, SM64) were made 44 pt buttons in the dock's tab rail, after Properties' tabs. Since 12-09
+the native 3D sidebar lists the same categories behind its More button (interface,
+`test_sidebar_addon_menu.py`), so they were there twice. The user, 12-12, Build 8: "get rid of
+the add-ons on the properties bar. That's not what that bar's for. It's not for add-ons. That bar
+is for object properties."
 
 Wanted:
-- Each category of the main editor's sidebar that only add-ons fill gets a 44 pt button in the
-  dock's tab rail, named after the category.
-- A tap opens Blender's own sidebar on that category (`panel_category_active_set` plus the
-  sidebar shown, as Editors > Blender's Sidebar does), and the add-on's button there works.
-- A second tap closes the sidebar.
-- Disabled, the add-on's button leaves the rail. With no add-on there is none
-  (`sharit_addon_sidebar.cc`).
+- The rail holds Properties' own tabs only, with an add-on on (the guard: before 12-13 the rail
+  showed the add-on's category).
+- The 3D view's sidebar's More menu lists the category; picking it opens Blender's own sidebar
+  on it (a category the reader doesn't read whole), and the add-on's button there works.
+- Disabled, the add-on leaves the More menu.
 
 The add-on is the test's own, written into the user's add-ons folder: one panel in a category of
 its own (Blender's `bpy.types.Panel`, `bl_region_type = 'UI'`, `bl_category`), with one tall
@@ -117,34 +118,64 @@ def _open_properties(b):
     time.sleep(0.6)
 
 
-def _addon_tab(b, timeout=6.0):
-    """The add-on's button in the rail, scrolled into reach."""
-    b.wait_until(lambda: rail_tabs(b, text=CATEGORY), timeout=timeout,
-                 what="the add-on's button in the rail")
-    tab = rail_tabs(b, text=CATEGORY)[0]
-    if not tab.reachable:
-        b.scroll_to(b.first(cls="UIScrollView", inside=rail(b)), text=CATEGORY,
-                    cls="SKTabButton")
-        tab = rail_tabs(b, text=CATEGORY)[0]
-    return tab
+def no_addon_in_rail(b, category, settle=1.2):
+    """The guard: with the add-on on, the rail has no tab of its category (the rail's list was
+    kept half a second; given time to show one)."""
+    time.sleep(settle)
+    assert not rail_tabs(b, text=category), \
+        "the dock's tab rail shows the add-on's %r (it is for Properties' own tabs)" % category
 
 
-def test_an_add_ons_sidebar_category_is_a_dock_button_that_opens_blenders_sidebar(b):
+def open_view3d_sidebar(b):
+    """The native 3D sidebar, as a finger opens it: Editors > Sidebar. (N, a keyboard's way, goes
+    to the area the last touch was in: after a tap in the dock, Properties.)"""
+    found = b.find(ident="view3d-sidebar")
+    if found:
+        return found[0]
+    b.tap(b.one(text="Editors", cls="SKButton"), settle=0.8)
+    b.tap(b.one(text="Sidebar", cls="SKOverlayRowCell"), settle=0.6)
+    return b.wait_for(timeout=6.0, ident="view3d-sidebar")
+
+
+def more_names(b):
+    """The 3D sidebar's More menu's add-on rows (none while the button is hidden)."""
+    more = b.find(ident="view3d-sidebar.more")
+    if not more:
+        return []
+    out = []
+
+    def walk(items):
+        for i in items:
+            if i.get("children"):
+                walk(i["children"])
+            elif i.get("title") and i["title"] != "Default":
+                out.append(i["title"])
+    walk(b.system_menu(more[0]))
+    return out
+
+
+def more_pick(b, name):
+    """`name` picked in the 3D sidebar's More menu (the sidebar opened first)."""
+    open_view3d_sidebar(b)
+    b.wait_until(lambda: name in more_names(b), timeout=6.0,
+                 what="%r in the sidebar's More menu" % name)
+    b.system_menu(b.one(ident="view3d-sidebar.more"), pick=name)
+    time.sleep(0.6)
+
+
+def test_an_add_ons_sidebar_category_is_no_dock_tab_and_opens_from_the_sidebars_more_menu(b):
     b.py(HIDE)
     overlap = b.py(OVERLAP % True)
     _open_properties(b)
-    assert not rail_tabs(b, text=CATEGORY)
     try:
         assert b.py(ENABLE) is True, "the test's add-on is not enabled"
-        tab = _addon_tab(b)
-        assert tab.frame[3] >= 44.0 - 0.5, "the add-on's button is %.1f pt high" % tab.frame[3]
-
-        # The tap: Blender's sidebar on the add-on's category.
-        b.tap(tab, settle=0.6)
-        # (interface, with editors, 12-08) Not read natively into the dock (its popover): read
-        # natively, its Bump would be a native button in the dock.
+        no_addon_in_rail(b, CATEGORY)
+        # The sidebar's More menu: Blender's sidebar on the add-on's category.
+        more_pick(b, CATEGORY)
+        # (interface, with editors, 12-08) Not read natively (the panel holds a popover): its
+        # Bump would be a native button.
         assert not b.find(text="Bump", cls="SKButton"), \
-            "the category was read natively into the dock, not left to Blender's sidebar"
+            "the category was read natively, not left to Blender's sidebar"
         b.wait_until(lambda: b.py(SIDEBAR)[:2] == [True, CATEGORY], timeout=6.0,
                      what="Blender's sidebar shown on %r" % CATEGORY)
         time.sleep(0.5)
@@ -160,16 +191,14 @@ def test_an_add_ons_sidebar_category_is_a_dock_button_that_opens_blenders_sideba
         b.tap(point, settle=0.4)
         b.wait_until(lambda: b.py("result = bpy.context.scene.get('sharit_test_bump', 0)") == 1,
                      timeout=5.0, what="the add-on's Bump run by a tap in Blender's sidebar")
+        no_addon_in_rail(b, CATEGORY, settle=0.0)
 
-        # A second tap on the dock's button closes the sidebar again.
-        b.tap(_addon_tab(b), settle=0.6)
-        b.wait_until(lambda: b.py(SIDEBAR)[0] is False, timeout=6.0,
-                     what="Blender's sidebar closed by the second tap")
-
-        # Disabled, the add-on's button goes.
+        # Disabled, the add-on leaves the More menu.
+        b.py(HIDE)
         assert b.py(DISABLE) is False
-        b.wait_until(lambda: not rail_tabs(b, text=CATEGORY),
-                     timeout=6.0, what="the add-on's button gone from the rail")
+        open_view3d_sidebar(b)
+        b.wait_until(lambda: CATEGORY not in more_names(b), timeout=6.0,
+                     what="the add-on gone from the More menu")
     finally:
         b.py(REMOVE)
         b.py(HIDE)
@@ -182,14 +211,15 @@ def test_with_region_overlap_off_blenders_sidebar_still_stands_beside_the_dock(b
     under the dock, and a tester who had switched it off saw an add-on that did nothing. The 3D
     view's side regions overlap in Touch whatever the preference says (`area.cc`,
     `ED_region_is_overlap`), so the frame lays Blender's sidebar in the room the native controls
-    leave: left of the dock's rail, by the add-on's button and by Editors > Blender's Sidebar
+    leave: left of the dock's rail, from the sidebar's More menu and by Editors > Blender's Sidebar
     alike, and its button runs."""
     b.py(HIDE)
     overlap = b.py(OVERLAP % False)
     _open_properties(b)
     try:
         assert b.py(ENABLE) is True, "the test's add-on is not enabled"
-        b.tap(_addon_tab(b), settle=0.6)
+        no_addon_in_rail(b, CATEGORY)
+        more_pick(b, CATEGORY)
         b.wait_until(lambda: b.py(SIDEBAR)[:2] == [True, CATEGORY], timeout=6.0,
                      what="Blender's sidebar shown on %r" % CATEGORY)
         time.sleep(0.8)
@@ -202,9 +232,8 @@ def test_with_region_overlap_off_blenders_sidebar_still_stands_beside_the_dock(b
         b.tap(b.region_point(x + w * 0.4, y + h - 2.5 * unit), settle=0.4)
         b.wait_until(lambda: b.py("result = bpy.context.scene.get('sharit_test_bump', 0)") == 1,
                      timeout=5.0, what="the add-on's Bump run by a tap in Blender's sidebar")
-        b.tap(_addon_tab(b), settle=0.6)
-        b.wait_until(lambda: b.py(SIDEBAR)[0] is False, timeout=6.0,
-                     what="Blender's sidebar closed by the second tap")
+        b.py(HIDE)
+        b.wait_until(lambda: b.py(SIDEBAR)[0] is False, timeout=6.0, what="the sidebar closed")
 
         # Editors > Sidebar (the 3D view's: the native panel, which leaves this category to
         # Blender's drawing): the same place.

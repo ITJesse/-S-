@@ -59,15 +59,17 @@ def _a_tap_opens_it(b, pull):
 
 
 def test_vector_math_operation_offers_every_operation_and_sets_one(b):
-    """Vector Math in Geometry Nodes: a tap selects it, a tap on its rows opens the inspector;
-    the inspector's Operation lists Blender's operations, and Multiply picked is the node's
-    operation."""
+    """Vector Math in Geometry Nodes: a tap selects it, a tap on its output's label opens the
+    inspector; the inspector's Operation lists Blender's operations, and Multiply picked is the
+    node's operation. (Since 12-11 a tap on the Operation row on the node opens that menu alone:
+    `test_node_row_tap.py`.)"""
     walk._open(b, VECTOR_MATH)
     item = walk._item(b, "Node Add")
     b.tap(item["center"])
     time.sleep(0.6)
-    # Its operation's row, under the header (the node's first row of buttons).
-    b.tap((item["center"][0] - 10, item["center"][1] + 42))
+    # Its output's row (a socket's label: no control there), on the node's body.
+    out = walk._item(b, "Vector, output of Add")["center"]
+    b.tap((item["center"][0] - 10, out[1]))
     pull = b.wait_at_rest(text="Operation", cls="SKPullDownButton")
     _a_tap_opens_it(b, pull)
     want = b.py(RNA_NAMES % ("ShaderNodeVectorMath", "operation"))

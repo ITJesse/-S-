@@ -33,6 +33,13 @@ struct wmWindow;
                     window:(blender::wmWindow *)win
                       area:(blender::ScrArea *)area;
 
+/** -=S=- (interface, 12-19, the master's word for 1.05) Fits the groups in `room` points (both
+ * stacks and the gap between them): where they don't fit whole, a titled button with an icon
+ * (the Scene's, the view type's, a data-block's) folds to its icon, the data-block pickers (the
+ * Scene) first, then the widest first, and only as many as needed; never a name cut short. NO
+ * when they don't fit even so (the row scrolls). */
+- (BOOL)foldTitlesToFit:(CGFloat)room gap:(CGFloat)gap;
+
 /** Development: one line per shown item (group/row, kind, property, state, frame). */
 - (NSString *)checkSummary;
 /** Development: the control of an item ("<group>/<row>", "<group>/<row>/chevron",

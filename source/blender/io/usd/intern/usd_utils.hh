@@ -41,4 +41,12 @@ std::string make_safe_primvar_name(StringRef name, bool allow_unicode);
  * \return A valid, and unique, USD `SdfPath`
  */
 pxr::SdfPath get_unique_path(pxr::UsdStageRefPtr stage, const std::string &path);
+
+/**
+ * -=S=- (U6): the label of the Image Texture node that holds a material's occlusion texture
+ * (UsdPreviewSurface `occlusion`), connected to nothing; " (G)", " (B)" or " (A)" after it names
+ * the channel when it is not red. Read by the importer and the exporter.
+ */
+inline constexpr const char *USD_OCCLUSION_LABEL = "USD Occlusion";
+
 }  // namespace blender::io::usd

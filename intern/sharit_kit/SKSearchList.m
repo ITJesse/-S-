@@ -302,6 +302,27 @@ static const NSUInteger k_max_results = 500;
       view.traitCollection.preferredContentSizeCategory;
   [self layoutIfNeeded];
   __weak SKSearchList *weak_self = self;
+  /* -=S=- (interface, 12-15) Asked from inside the popover that shows now (a picker's field in a
+   * sidebar's popover): the list shows beside it and the popover stays, with the row the pick is
+   * for. One popover at a time closed it, and the pick then had nothing to write to. */
+  UIView *owner = SKPopover.currentContent;
+  if (owner != nil && owner != self && [view isDescendantOfView:owner]) {
+    [SKPopover presentSubmenuContent:self
+                       preferredSize:[self sk_preferredSize]
+                          besideRect:rect
+                              inView:view
+                             ofOwner:owner
+                           onDismiss:^(SKPopoverDismissReason reason) {
+                             SKSearchList *list = weak_self;
+                             if (list && !list->_picked && list.onCancel) {
+                               list.onCancel();
+                             }
+                           }];
+    if (_focusesSearchOnPresent || SKHardwareKeyboardAttached()) {
+      [_search becomeFirstResponder];
+    }
+    return;
+  }
   [SKPopover presentContent:self
               preferredSize:[self sk_preferredSize]
                    fromRect:rect
@@ -343,6 +364,10 @@ static const NSUInteger k_max_results = 500;
   void (^on_new)(NSString *) = _onNew;
   if (SKPopover.currentContent == self) {
     [SKPopover dismissCurrentAnimated:YES];
+  }
+  else {
+    /* -=S=- (interface, 12-15) Shown beside the popover it was asked from: only the list goes. */
+    [SKPopover dismissContent:self animated:YES];
   }
   if (row.kind == SKOverlayRowNew) {
     if (on_new) {

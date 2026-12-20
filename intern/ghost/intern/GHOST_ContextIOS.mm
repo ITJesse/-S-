@@ -9,6 +9,7 @@
  */
 
 #include "GHOST_ContextIOS.hh"
+#include "GHOST_LiveInkIOS.h"
 
 #include "GHOST_Debug.hh"
 
@@ -24,6 +25,8 @@ extern "C" bool GPU_ios_dev_switch(const char *prefix);
 #  define GHOST_DEV_SWITCH(prefix) GPU_ios_dev_switch(prefix)
 #endif
 extern "C" bool GHOST_iosLatencyOn();
+/* -=S=- gp-present: `gp_two_drawables` (`GHOST_SystemIOS.mm`). */
+extern "C" bool GHOST_iosGpTwoDrawables();
 extern "C" void *GHOST_iosLinkDrawable();
 extern "C" void GHOST_iosFrameDrawableUsed(void *drawable);
 extern "C" void GHOST_iosLatencyPresented(double presented,
@@ -31,7 +34,8 @@ extern "C" void GHOST_iosLatencyPresented(double presented,
                                           double pencil,
                                           double pencil_newest,
                                           bool continuous,
-                                          double handed_over);
+                                          double handed_over,
+                                          const void *drawable);
 extern "C" double GHOST_iosLatencyTakeNewestPencil();
 extern "C" bool GHOST_iosLatencyPreviousTickDrew();
 extern "C" bool GHOST_iosSharitFrameTakeSkipPresent(void *view);
@@ -440,7 +444,10 @@ void GHOST_ContextIOS::metalSwapBuffers()
      * queued ahead of the display; `Documents/lat_drawables2_<n>` "on"). Before acquiring one. */
     {
       CAMetalLayer *layer = (CAMetalLayer *)metal_view_.layer;
-      const NSUInteger drawables = GHOST_DEV_SWITCH("lat_drawables2_") ? 2 : 3;
+      const NSUInteger drawables = (GHOST_DEV_SWITCH("lat_drawables2_") ||
+                                    GHOST_iosGpTwoDrawables() /* -=S=- gp-present. */) ?
+                                       2 :
+                                       3;
       if (layer.maximumDrawableCount != drawables) {
         layer.maximumDrawableCount = drawables;
       }
@@ -503,9 +510,15 @@ void GHOST_ContextIOS::metalSwapBuffers()
                                   latency_pencil,
                                   latency_pencil_newest,
                                   latency_continuous,
-                                  latency_handed_over);
+                                  latency_handed_over,
+                                  (__bridge const void *)drawable);
       }];
     }
+
+    /* -=S=- live ink (gp-wetink): this frame holds Blender's paint steps since the last one; the
+     * ink gives their piece back when the frame's command buffer completes (H3). Nothing while
+     * `gp_live_ink` is off. */
+    GHOST_iosLiveInkHandover((void *)current_drawable);
 
     GHOST_ASSERT(contextPresentCallback, "iOS: Missing context present callback");
     GHOST_ASSERT(m_defaultFramebufferMetalTexture[current_swapchain_index].texture != nil,

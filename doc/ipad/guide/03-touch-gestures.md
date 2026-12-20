@@ -40,6 +40,7 @@ Touch mode is the default since beta 1.04, in the Touch interface.
 | Double tap | Frames the selection (everything if nothing is selected) | Frames (the first tap also dabs) |
 | One-finger drag | **The active tool's drag**: Select Box box-selects (the default), Lasso and Circle draw their shape, Tweak moves what it starts on, the Move tool moves, Extrude with Tweak extrudes the face under the finger, Knife cuts. It does not turn the view | **A stroke**: sculpts, paints or draws, at full strength (a finger has no pressure) |
 | Drag starting on or near a gizmo handle | Takes the handle (reaches about 22 pt around it) | |
+| A drag that starts a transform (a handle, a tool's drag) | <mark>Starts where the finger came down, so the handle stays under it (1.05)</mark> | |
 | A second finger lands during a drag | Ends the drag or stroke where it is; then two fingers pan and zoom | Same |
 | Hold still | The context menu (Blender's right-click menu) | The mode's context menu |
 | Turning the view | Not with one finger: tap the puck's dot (lower left) to open it and push its on-screen stick, or use a game controller's left stick, the navigation gizmo or the View menu. A finger presses the gizmo's buttons (1.04) | Same |
@@ -54,6 +55,7 @@ How fingers worked before beta 1.04, and how they always work in Desktop.
 | One-finger tap | Selects | Moves the cursor only (no dab) |
 | Double tap | Frames the selection (everything if nothing is selected) | Frames |
 | One-finger drag | **Orbits the view** | **Orbits the view** |
+| One-finger drag, with Orbit Method at Trackball (Preferences > Navigation) | <mark>Turns the view as Blender's trackball does, in any direction (1.05)</mark> | <mark>Same (1.05)</mark> |
 | Hold still | Presses at once (so hold, then drag, is a slow left drag: box select, a handle, a tool); if you lift without moving, the context menu opens | **Pencil mode:** the context menu only, without painting, and nothing at all right after the Pencil hovered or lifted (a resting hand). **Desktop:** press, then the context menu, as on the left |
 | While the Pencil is on the glass | Finger taps, drags and holds are ignored | Same |
 | Desktop only: finger near an area's edge | Drags the edge; a held finger on a header picks the editor up to dock it | |
@@ -140,10 +142,13 @@ The -=S=- pies (Sculpt, the modeling pie in Edit Mode, Grease Pencil Draw) open 
 |---|---|---|
 | Tap | Outliner and Properties buttons in the dock | Opens or closes them |
 | Tap | Editors button | The editor list (Show in the Drawer, full screen...) |
+| Tap | Sidebar in the Editors list, full screen | <mark>The editor's native sidebar; Blender's own Sidebar, Toolbar and Asset Shelf are not offered in Touch (1.05)</mark> |
+| Tap | Sidebar button on the drawer bar | <mark>The native sidebar of the Dope Sheet, Graph Editor, Drivers, NLA and node editors (1.05)</mark> |
 | Drag | The drawer's top edge | Resizes the drawer (up to two thirds of the screen); drag down to hide it |
 | Tap | Drawer tabs | Switches the drawer's editor |
 | Tap | Fill Screen, Exit Full Screen | The drawer's editor full screen and back |
 | Tap | 3D sidebar tabs, More button | Switches the sidebar's tab; More lists add-on tabs |
+| Drag sideways | A header too narrow for its buttons | <mark>Its groups fold to their icons first; then the header scrolls (1.05)</mark> |
 
 ### Properties and other panels
 
@@ -183,10 +188,11 @@ The -=S=- pies (Sculpt, the modeling pie in Edit Mode, Grease Pencil Draw) open 
 | Rest a finger on a row for 0.6 s | The row's right-click menu (Add to Quick Favorites...) |
 | Tap outside, or swipe down | Closes a sheet (settings, Save, welcome) as Cancel |
 | Tap the search field | Shows the keyboard (it does not pop up on its own) |
+| Rename (F2, a marker's double tap) | <mark>A native sheet with the name: Rename or Cancel, one undo step (1.05)</mark> |
 
 ### The puck
 
-The puck is a small floating control with Shift (top), Ctrl (right), Alt (bottom) and the Quick Menu (left), and an on-screen stick with L1 and L2 above it. From beta 1.05 it shows by default as its small dot at the lower left, and a hardware keyboard no longer hides it (in 1.04 it started hidden). Show or hide it with the Puck switch in the Gizmos popover (hold Gizmos).
+The puck is a small floating control with Shift (top), Ctrl (right), Alt (bottom) and the Quick Menu (left), and an on-screen stick with L1 and L2 above it. <mark>Since beta 1.05 it shows by default as its small dot at the lower left, and a hardware keyboard no longer hides it (in 1.04 it started hidden). The dot keeps clear of the tool column and the other controls.</mark> Show or hide it with the Puck switch in the Gizmos popover (hold Gizmos).
 
 | Gesture | Part | What it does |
 |---|---|---|
@@ -199,6 +205,7 @@ The puck is a small floating control with Shift (top), Ctrl (right), Alt (bottom
 | Tap | Center | Shrinks it to a dot, or grows it back |
 | Hold the center, then a second finger | Center | Resizes the puck |
 | Push | On-screen stick | **Orbits the view** around the selection; with L1 held it sets the brush size |
+| Push, with Orbit Method at Trackball | On-screen stick | <mark>Turns the view freely, like Blender's Trackball (1.05)</mark> |
 | Tap | On-screen stick | The stick click: opens the mode's pie, picks in an open pie, or confirms a running tool |
 | Push | Stick, while a move, rotate or scale runs | The **axis puck**: up Z, right Y, down X (Blender's X, Y and Z keys). Its left button frames the selection without moving it; a tap on its center confirms (1.04) |
 | Hold | L1, L2 | Edit Mode: L1 vertex, L1+L2 edge, L2 face. Sculpt and paint: L1 size, L1+L2 strength |
@@ -214,6 +221,7 @@ The puck is a small floating control with Shift (top), Ctrl (right), Alt (bottom
 | Hold, then drag a row | Onto a collection: moves it there; onto an object: parents it |
 | Long press | The item's Outliner menu |
 | Pinch | Scales the text and rows |
+| One-finger drag sideways | <mark>Scrolls the Outliner sideways (1.05)</mark> |
 
 ## Node editors, animation editors, Sequencer, Image and Movie Clip
 
@@ -232,7 +240,7 @@ These editors draw on a native canvas and follow one rule: **a finger on empty s
 | Editor | Gesture | What it does |
 |---|---|---|
 | Node editors | Tap a node / empty space | Selects it / deselects all |
-| | Tap a control inside a node | Opens just that control: a pull-down its menu, a number the number pad, a checkbox flips (1.05) |
+| | Tap a control inside a node | <mark>Opens just that control: a pull-down its menu, a number the number pad, a checkbox flips (1.05)</mark> |
 | | Tap a node's label, or the active node again | The node's settings in a popover |
 | | Double tap a group node | Enters the group |
 | | Drag from a header / socket / edge | Moves the node / draws a link (drop on empty space for link search) / resizes |
@@ -247,16 +255,19 @@ These editors draw on a native canvas and follow one rule: **a finger on empty s
 | | Long press a row | Its channel menu (Grease Pencil layers too) |
 | | Search field | Channel search, with Invert |
 | Frame strip | Tap or drag | Sets the frame or scrubs |
-| | Tap / drag / double tap / long press a marker | Selects / moves / renames it / its Marker menu |
+| | Tap / drag / double tap / long press a marker | Selects / moves / renames it (in a native sheet) / its Marker menu |
 | Sequencer | Tap / drag a strip | Selects / moves it in time |
 | | Blade tool | The Pencil's tap cuts; a finger pans |
 | | Channel rows | Tap mute or lock; long press for the channel's settings |
-| Image and UV editor | Tool column | The Image Editor's tools in a native column, in the main view and the drawer (1.05) |
+| | Tool column | <mark>The Sequencer's tools in native columns, the timeline's and the preview's (1.05)</mark> |
+| Image and UV editor | Tool column | <mark>The Image Editor's tools in a native column, in the main view and the drawer (1.05)</mark> |
 | | Drag a UV (Tweak) or the Move gizmo | Moves the UVs; on empty space pans |
 | | Mask mode: drag a point | Slides it |
 | | Paint mode | Fingers pan; only the Pencil paints |
 | | Double tap | Frames the selected UVs, else the whole image |
 | Movie Clip | Drag a marker / point | Moves it; elsewhere pans |
+| Spreadsheet | Data Sets in its bar | <mark>Shows or hides the data sets as a native list (1.05)</mark> |
+| Asset Browser | Catalogs | <mark>A native list of the catalogs (1.05)</mark> |
 
 ## 2D drawing views
 

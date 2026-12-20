@@ -10,8 +10,7 @@ using the Joy-Con").
 The option is a row of the Gizmos popover, which a hold on the 3D view row's Show Gizmo opens
 (interface's header-hold, 12-05): "Puck", Blender's preference `show_touch_puck` (`rna_userdef.cc`,
 `UserDef_InterfaceStyle.flag`, kept with the preferences; on by default). The puck reads it at
-each refresh (`sharit_touch_layout.mm`, `SKPuck.userHidden`, which a hardware keyboard's own
-hiding doesn't undo)."""
+each refresh (`sharit_touch_layout.mm`, `SKPuck.userHidden`), keyboard or not."""
 
 import os
 import time
@@ -43,10 +42,10 @@ def _puck_row(b):
     return rows[0]
 
 
-# The puck hides itself while a hardware keyboard is attached (`SKPuck.hidesWithHardwareKeyboard`),
-# and the Mac the bench runs on has one: for this test that rule is off, as on an iPad without a
-# keyboard, by the app's own development request (`touch_puck_request` "show"/"hide",
-# `sharit_touch_layout.mm`). The option under test, `userHidden`, hides it whatever the keyboard.
+# (Until 12-11 the puck hid itself while a hardware keyboard was attached, and the Mac the bench
+# runs on has one: this test set that rule aside by the app's development request
+# (`touch_puck_request` "show"/"hide"). The app keeps the puck with a keyboard now, the user's
+# "Keep the dot" (test_puck_with_keyboard); the request is still answered, and harmless.)
 def _keyboard_rule(b, on):
     """The request sent, and sent again if no answer comes (the app reads it every half second
     from its Touch layout, which a fresh launch builds a moment after it answers scripts)."""

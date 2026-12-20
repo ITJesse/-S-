@@ -104,6 +104,9 @@ static UIWindow *window_of(UIView *view)
 @interface SKOverlayHostView : UIView
 @property(nonatomic, strong, nullable) SKPopoverPresentation *current;
 @property(nonatomic) CGRect keyboardScreenFrame;
+/** -=S=- (sculpt, 12-16) The text field or text view that is being edited, if any: see
+ * #sk_textDidEnd:. */
+@property(nonatomic, weak, nullable) id editingText;
 - (void)sk_placeCurrentAnimated:(BOOL)animated;
 @end
 
@@ -135,6 +138,23 @@ static void popover_dismiss(SKPopoverPresentation *presentation,
                                          selector:@selector(sk_keyboardWillHide:)
                                              name:UIKeyboardWillHideNotification
                                            object:nil];
+  /* -=S=- (sculpt, 12-16) A field's end of editing: see #sk_textDidEnd:. */
+  for (NSNotificationName name in
+       @[ UITextFieldTextDidBeginEditingNotification, UITextViewTextDidBeginEditingNotification ])
+  {
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(sk_textDidBegin:)
+                                               name:name
+                                             object:nil];
+  }
+  for (NSNotificationName name in
+       @[ UITextFieldTextDidEndEditingNotification, UITextViewTextDidEndEditingNotification ])
+  {
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(sk_textDidEnd:)
+                                               name:name
+                                             object:nil];
+  }
   return self;
 }
 
@@ -154,6 +174,43 @@ static void popover_dismiss(SKPopoverPresentation *presentation,
 {
   self.keyboardScreenFrame = CGRectNull;
   [self sk_placeCurrentAnimated:YES];
+}
+
+/* -=S=- (sculpt, 12-16) The keyboard's frame is not kept past the field it came for.
+ *
+ * With a hardware keyboard the "keyboard" is the text entry's bar along the bottom (44 points).
+ * When a sheet over the edited field is closed by its close button or by a tap outside it, the
+ * field ends its editing and UIKit sends no keyboard note at all, neither a hide nor a frame
+ * change (measured on the bench, 12-16: only UITextFieldTextDidEndEditing arrives; after the
+ * sheet's own Add a hide does come). The bar's frame was then kept for good, and every later
+ * popover stood 44 points short of the window's bottom until the app was started again.
+ *
+ * So a field's end of editing drops the kept frame, unless another field or text view has begun
+ * its editing by the next turn of the run loop (focus moving from one field to the next keeps
+ * the keyboard up and may send no frame change either). A keyboard that does stay or come back
+ * says so with a frame change, which is kept as before. */
+- (void)sk_textDidBegin:(NSNotification *)note
+{
+  self.editingText = note.object;
+}
+
+- (void)sk_textDidEnd:(NSNotification *)note
+{
+  if (self.editingText == note.object) {
+    self.editingText = nil;
+  }
+  if (CGRectIsNull(self.keyboardScreenFrame)) {
+    return;
+  }
+  __weak SKOverlayHostView *weak_self = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    SKOverlayHostView *host = weak_self;
+    if (host == nil || host.editingText != nil || CGRectIsNull(host.keyboardScreenFrame)) {
+      return;
+    }
+    host.keyboardScreenFrame = CGRectNull;
+    [host sk_placeCurrentAnimated:YES];
+  });
 }
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event
@@ -379,10 +436,6 @@ static CGRect place(CGRect usable, CGRect anchor, CGSize preferred, SKPopoverOpt
 
 - (void)sk_placeCurrentAnimated:(BOOL)animated
 {
-  /* (Kept over the root view's later views while a popover shows: see #overlay_parent.) */
-  if (_current && self.superview && self.superview.subviews.lastObject != self) {
-    [self.superview bringSubviewToFront:self];
-  }
   SKPopoverPresentation *p = _current;
   if (p == nil || p.dismissing) {
     return;
@@ -409,8 +462,88 @@ static CGRect place(CGRect usable, CGRect anchor, CGSize preferred, SKPopoverOpt
  * controller its control is in, and a view outside every view controller has none, so the menu
  * was asked for and ended within milliseconds, never shown. Every pull-down in a popover, a
  * sheet or the redo panel opened nothing on the iPad (testers, 12-10: Grease Pencil's Stroke
- * Placement, Vector Math's Operation). A plain system button with a menu shows it in a root view
- * controller's view and ends it at once in a bare view on the same window (the bench, 12-10). */
+ * Placement, Vector Math's Operation).
+ * It stays over everything in that view: a view the app adds or brings forward there later (the
+ * running tool's bar) went over the number pad's keys (the bench, 12-10, tool_numbers). That view
+ * gets a subclass of its own made here (as key-value observing makes one), which puts the overlay
+ * back on top after each such change; it still answers its own class's name. Made here, not in
+ * each root view's class: the overlay is in four kinds of root view (SHARiT's panel window's
+ * `SHPassthroughView`, GHOST's `GHOSTNativePassthroughView` and `MTKView`, the main window's
+ * plain `UIView`), two of them not SHARiT's. (A child view controller whose view sits straight
+ * on the window is refused by UIKit: its view must be in its parent's.) */
+static char overlay_parent_host_key;
+
+typedef void (*SKOverlayViewSetter)(id, SEL, UIView *);
+typedef void (*SKOverlayViewInserter)(id, SEL, UIView *, UIView *);
+
+static void overlay_keep_on_top(UIView *parent)
+{
+  UIView *host = objc_getAssociatedObject(parent, &overlay_parent_host_key);
+  if (host != nil && host.superview == parent && parent.subviews.lastObject != host) {
+    /* Through the original class's method (this class's would come back here). */
+    Class original = class_getSuperclass(object_getClass(parent));
+    void (*bring)(id, SEL, UIView *) = (void (*)(id, SEL, UIView *))class_getMethodImplementation(
+        original, @selector(bringSubviewToFront:));
+    bring(parent, @selector(bringSubviewToFront:), host);
+  }
+}
+
+static void overlay_parent_adopt(UIView *parent, UIView *host)
+{
+  objc_setAssociatedObject(parent, &overlay_parent_host_key, host, OBJC_ASSOCIATION_ASSIGN);
+  Class current = object_getClass(parent);
+  if (strncmp(class_getName(current), "SKOverlayParent_", 16) == 0 ||
+      strncmp(class_getName(current), "NSKVONotifying_", 15) == 0)
+  {
+    /* Already ours; or observed (key-value observing's own subclass: replacing it would end the
+     * observing; the overlay is then raised only when it is asked for). */
+    return;
+  }
+  NSString *name = [@"SKOverlayParent_" stringByAppendingString:NSStringFromClass(current)];
+  Class sub = NSClassFromString(name);
+  if (sub == nil) {
+    sub = objc_allocateClassPair(current, name.UTF8String, 0);
+    if (sub == nil) {
+      return;
+    }
+    Class shown = current;
+    class_addMethod(sub,
+                    @selector(class),
+                    imp_implementationWithBlock(^Class(id /*self*/) { return shown; }),
+                    "#@:");
+    class_addMethod(sub,
+                    @selector(didAddSubview:),
+                    imp_implementationWithBlock(^(UIView *me, UIView *view) {
+                      void (*base)(id, SEL, UIView *) = (void (*)(id, SEL, UIView *))
+                          class_getMethodImplementation(shown, @selector(didAddSubview:));
+                      base(me, @selector(didAddSubview:), view);
+                      overlay_keep_on_top(me);
+                    }),
+                    "v@:@");
+    class_addMethod(sub,
+                    @selector(bringSubviewToFront:),
+                    imp_implementationWithBlock(^(UIView *me, UIView *view) {
+                      void (*base)(id, SEL, UIView *) = (void (*)(id, SEL, UIView *))
+                          class_getMethodImplementation(shown, @selector(bringSubviewToFront:));
+                      base(me, @selector(bringSubviewToFront:), view);
+                      overlay_keep_on_top(me);
+                    }),
+                    "v@:@");
+    class_addMethod(sub,
+                    @selector(insertSubview:aboveSubview:),
+                    imp_implementationWithBlock(^(UIView *me, UIView *view, UIView *above) {
+                      const SEL insert = @selector(insertSubview:aboveSubview:);
+                      SKOverlayViewInserter base = (SKOverlayViewInserter)
+                          class_getMethodImplementation(shown, insert);
+                      base(me, @selector(insertSubview:aboveSubview:), view, above);
+                      overlay_keep_on_top(me);
+                    }),
+                    "v@:@@");
+    objc_registerClassPair(sub);
+  }
+  object_setClass(parent, sub);
+}
+
 static UIView *overlay_parent(UIWindow *window)
 {
   UIView *root = window.rootViewController.view;
@@ -431,8 +564,10 @@ UIView *SKOverlayViewForWindow(UIWindow *window)
     [parent addSubview:host];
   }
   else if (parent.subviews.lastObject != host) {
-    /* Over what the root view gained since (an editor's views). */
     [parent bringSubviewToFront:host];
+  }
+  if (parent != window) {
+    overlay_parent_adopt(parent, host);
   }
   return host;
 }

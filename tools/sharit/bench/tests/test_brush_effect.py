@@ -60,7 +60,11 @@ def _enter(b, mode):
     b.py(DENSE + "bpy.ops.object.mode_set(mode=%r)\n" % MODE_SET[mode] + SETUP[mode] +
          "bpy.ops.ed.undo_push(message='ready to paint')")
     b.wait_until(lambda: b.py("result = bpy.context.mode") == mode, what=mode)
-    b.wait_for(text="Radius", cls="SKNumberField")
+    # -=S=- (sculpt, 12-10) At rest, not just there: about 100 ms after the mode's header refresh
+    # the fields were still moving (the dump had Radius centred on Strength's edge, x 500 pt), and
+    # the tap meant for Radius went to Strength (2 to 3 runs in 5 failed so, copy 4).
+    b.wait_at_rest(text="Radius", cls="SKNumberField")
+    b.wait_at_rest(text="Strength", cls="SKNumberField")
 
 
 def _dab(b, mode):

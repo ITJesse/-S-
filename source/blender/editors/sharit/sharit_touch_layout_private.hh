@@ -77,7 +77,12 @@ std::string quoted(const std::string &text);
 /** Queues an operator in the main 3D view, with its settings (`door::OpSettings`: a string or
  * an enum's identifier in quotes, see #quoted). `invoke`: as a button starts it, else run at
  * once. */
-void queue_operator(const char *idname, door::OpSettings props = {}, const bool invoke = true);
+/* -=S=- (editors, 12-11) `in_tool_view`: run in the tool column's editor (the main 3D view or
+ * Image Editor) instead of the 3D view only. */
+void queue_operator(const char *idname,
+                    door::OpSettings props = {},
+                    const bool invoke = true,
+                    const bool in_tool_view = false);
 /** The main window's active object (its own view layer). */
 Object *main_active_object(bContext *C);
 /** The icon of an object mode (`object.mode_set`'s, as Blender's mode menu shows it). */

@@ -10,6 +10,9 @@
 #  include <QuartzCore/QuartzCore.h>
 
 #  include "mtl_ios_shader_stats.hh"
+/* -=S=- live ink (gp-wetink, `GHOST_LiveInkIOS.mm`): a frame's drawable is ready on the GPU.
+ * Weak: GHOST is linked into the app, not into every binary that links GPU. */
+extern "C" void GHOST_iosLiveInkFrameCompleted(const void *drawable) __attribute__((weak));
 #endif
 #include "mtl_context.hh"
 #include "mtl_sharit_frame.hh"
@@ -2029,6 +2032,13 @@ id<MTLComputePipelineState> MTLContextComputeUtils::get_buffer_clear_pso()
 /** \name Swap-chain management and Metal presentation.
  * \{ */
 
+#if TARGET_OS_IOS
+/* -=S=- gp-present (12-10): the latency probe's present split (`GHOST_SystemIOS.mm`). Weak: GHOST
+ * is linked into the app, not into every binary that links the GPU module. */
+extern "C" void GHOST_iosLatencyGpuDone(const void *drawable, double gpu_end)
+    __attribute__((weak));
+#endif
+
 void present(MTLRenderPassDescriptor *blit_descriptor,
              id<MTLRenderPipelineState> blit_pso,
              id<MTLTexture> swapchain_texture,
@@ -2104,11 +2114,22 @@ void present(MTLRenderPassDescriptor *blit_descriptor,
   /* Increment drawables in flight limiter. */
   MTLContext::max_drawables_in_flight++;
   std::chrono::time_point submission_time = std::chrono::high_resolution_clock::now();
+#if TARGET_OS_IOS
+  const void *presented_drawable = (__bridge const void *)drawable;
+#endif
 
   /* Decrement free pool reference upon command buffer completion. */
   [cmdbuf addCompletedHandler:^(id<MTLCommandBuffer> cb) {
 #if TARGET_OS_IOS
     ios_shader_stats::record_gpu(cb);
+    if (GHOST_iosLatencyGpuDone) {
+      GHOST_iosLatencyGpuDone(presented_drawable, cb.GPUEndTime);
+    }
+    /* -=S=- live ink (gp-wetink): Blender's frame is done, so the ink drops the piece this frame
+     * holds. It reuses gp-present's `presented_drawable` (an address: the block retains nothing). */
+    if (GHOST_iosLiveInkFrameCompleted) {
+      GHOST_iosLiveInkFrameCompleted(presented_drawable);
+    }
 #else
     UNUSED_VARS(cb);
 #endif

@@ -30,6 +30,7 @@
 #include "DNA_workspace_types.h"
 
 #include "ED_screen.hh"
+#include "ED_sharit_frame.hh"
 
 #include "WM_api.hh"
 #include "WM_toolsystem.hh"
@@ -110,9 +111,15 @@ void seq_tool_note(const bContext &C, const ARegion &region)
   }
   const NSInteger index = NSInteger(seq_tool());
   SKSegmentedControl *control = c->control;
-  if (control.selectedIndex != index) {
+  /* -=S=- (editors, 12-13: "Fix them first", A1) As the main editor the touch layout's tool
+   * column holds the Sequencer's tools (the timeline's and the preview's), so the timeline's own
+   * control shows in the drawer only. */
+  const bScreen *screen = CTX_wm_screen(&C);
+  const bool main = screen && frame_main_area(screen) == CTX_wm_area(&C);
+  if (control.selectedIndex != index || control.hidden != main) {
     dispatch_async(dispatch_get_main_queue(), ^{
       control.selectedIndex = index;
+      control.hidden = main;
     });
   }
 }

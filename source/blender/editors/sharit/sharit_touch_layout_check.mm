@@ -2253,6 +2253,24 @@ void touch_layout_private::header_request_if_asked(bContext *C)
              (g_error_unread ? "; an error waits unread" : "; no error waits") +
              (frame_status_bar_hidden() ? "; Blender's bar hidden" : "; Blender's bar SHOWN");
   }
+  else if (step == "status:reports") {
+    /* The texts of Blender's own list of reports (what the Info editor and Classic show whole),
+     * for a check that the row's plainer text leaves the report itself as it was. One line (an
+     * answer is one line): a report's own line breaks as "\\n", reports apart by " || ". */
+    std::string texts;
+    if (ReportList *reports = CTX_wm_reports(C)) {
+      std::scoped_lock lock(*reports->lock);
+      for (const Report &report : reports->list) {
+        if (!texts.empty()) {
+          texts += " || ";
+        }
+        for (const char *c = report.message ? report.message : ""; *c; c++) {
+          texts += (*c == '\n') ? std::string("\\n") : std::string(1, *c);
+        }
+      }
+    }
+    answer = texts;
+  }
   else if (step.rfind("status:report:", 0) == 0) {
     /* A report as Blender makes one for the window ("status:report:<INFO|WARNING|ERROR>:<text>"). */
     const std::string rest = step.substr(14);

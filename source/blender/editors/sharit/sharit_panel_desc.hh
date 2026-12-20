@@ -133,6 +133,9 @@ enum class RowKind {
 
 /** How a #RowKind::BlenderButton shows: a number field or a switch. */
 struct BlenderButtonDesc {
+  /** -=S=- (interface, 12-16) A push button with a function of its own (the row's `icon`;
+   * `icon_only`: its text is Blender's tooltip, said, not shown). */
+  bool press = false, icon_only = false;
   bool number = false;
   double min = 0.0, max = 0.0, soft_min = 0.0, soft_max = 0.0, step = 0.0;
   int precision = 0;

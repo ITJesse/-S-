@@ -32,15 +32,20 @@
  * Compiled with ARC.
  */
 
+#import <ImageIO/ImageIO.h>
+#import <PhotosUI/PhotosUI.h>
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdio>
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
+#include <sys/stat.h>
 #include <vector>
 
 #include "BLI_fileops.hh"
@@ -116,6 +121,9 @@ struct Pending {
   /** The file name extensions the operator's filters allow (empty: any file). */
   std::vector<std::string> extensions;
   bool picker_shown = false;
+  /* -=S=- (usd, 12-14, issue 30): an image is asked for and "Photos" or "Files" was answered
+   * (Files; or a wrong file's "Choose Another"): the document picker comes without the choice. */
+  bool source_chosen = false;
   /* Save: */
   std::string name, folder, extension;
   bool check_existing = false;
@@ -151,6 +159,11 @@ std::set<const wmOperator *> g_native_ops;
 UIWindow *g_window = nil;
 UIWindow *g_key_before = nil;
 id g_delegate = nil;
+/** -=S=- (usd, 12-14, issue 30): the "Photos or Files" choice while it is up: what its buttons do
+ * (development: pressed by a step as by a finger); and the system's photo picker being up. */
+void (^g_source_photos)(void) = nil;
+void (^g_source_files)(void) = nil;
+bool g_photos_shown = false;
 /** How many pickers were presented (development: a replaced selector shows a new one). */
 int g_pickers_shown = 0;
 /** The overwrite question while it is up: what its two buttons do (development: pressed by a
@@ -166,6 +179,18 @@ bool g_unreadable_chain = false;
 /** Development: paths under Documents treated as outside the app's folders (a check can't put a
  * file outside them). */
 std::set<std::string> g_dev_outside;
+/** -=S=- (usd, 12-15, GitHub issue 39): the wait shown while a file is brought here (an iCloud or
+ * other provider's file not downloaded yet): the name it shows, what its Cancel does (development:
+ * pressed by a step as by a finger), how many were shown; a path whose wait ended, read next
+ * without one; and development's switch that holds every such read until it is let go. */
+NSString *g_wait_name = nil;
+void (^g_wait_cancel)(void) = nil;
+UIWindow *g_wait_window = nil;
+int g_waits_shown = 0;
+std::set<std::string> g_read_ready;
+std::atomic<bool> g_dev_hold{false};
+/* -=S=- (usd, 12-18): the bench holds a Photos copy under way ("holdcopy:on"). */
+std::atomic<bool> g_dev_hold_copy{false};
 NSString *const k_last_folder = @"sharit.files.last_folder";
 NSString *const k_save_folder = @"sharit.files.save_folder";
 
@@ -433,6 +458,20 @@ void finish(bContext *C, const bool execute, const std::vector<std::string> &pat
     }
     trace("files: %s for %s: %d picked, \"%s\"", kind_name(pending.kind), pending.idname.c_str(),
           int(paths.size()), paths[0].c_str());
+    /* -=S=- (usd, 12-15, issue 39): an importer or an exporter runs on the main thread, for as
+     * long as its file takes: the wait is put up before it starts (`sharit_work_wait.mm`). */
+    {
+      const bool is_import = BLI_strcasestr(pending.idname.c_str(), "import") != nullptr;
+      const bool is_export = BLI_strcasestr(pending.idname.c_str(), "export") != nullptr;
+      if (is_import || is_export) {
+        const std::string what = paths.size() == 1 ?
+                                     "\u201c" + std::string(BLI_path_basename(paths[0].c_str())) +
+                                         "\u201d" :
+                                     std::to_string(paths.size()) + " files";
+        work_wait_begin(C, pending.op, (is_import ? "Importing " : "Exporting ") + what,
+                        is_import ? "Import finished" : "Export finished");
+      }
+    }
     WM_event_fileselect_event(wm, pending.op, EVT_FILESELECT_EXEC);
   }
   else {
@@ -463,6 +502,11 @@ void window_close()
   g_window = nil;
   g_delegate = nil;
   g_overwrite_cancel = g_overwrite_replace = nil;
+  g_source_photos = g_source_files = nil; /* -=S=- (usd, 12-14) */
+  g_photos_shown = false;
+  g_wait_name = nil; /* -=S=- (usd, 12-15) */
+  g_wait_cancel = nil;
+  g_wait_window = nil;
   if (window == nil) {
     return;
   }
@@ -568,6 +612,7 @@ bool own_sheet_showing()
  * every touch of the bench's next test. Run at every main-loop turn. */
 void files_sheet_watch(bContext *C)
 {
+  work_wait_tick(C); /* -=S=- (usd, 12-15, issue 39) */
   if (!g_pending.active || !(own_sheet_showing() || g_window != nil)) {
     return;
   }
@@ -613,6 +658,21 @@ void files_sheet_watch(bContext *C)
 {
   if (self.onCancel) {
     self.onCancel();
+  }
+}
+@end
+
+/** -=S=- (usd, 12-14, issue 30): the system photo picker's answer. */
+@interface SHPhotosPickerDelegate : NSObject <PHPickerViewControllerDelegate>
+@property(nonatomic, copy) void (^onPick)(NSArray<PHPickerResult *> *results);
+@end
+
+@implementation SHPhotosPickerDelegate
+- (void)picker:(PHPickerViewController *)picker
+    didFinishPicking:(NSArray<PHPickerResult *> *)results
+{
+  if (self.onPick) {
+    self.onPick(results);
   }
 }
 @end
@@ -827,39 +887,142 @@ namespace blender::ed::sharit {
 
 namespace {
 
-/** The picked URLs as paths in one folder, read once through a file coordinator (an iCloud file
- * still in the cloud is downloaded by that), then `then` on the main thread. */
-void urls_to_paths(NSArray<NSURL *> *urls, void (^then)(std::vector<std::string> paths))
+/* -=S=- (usd, 12-15, GitHub issue 39) BEGIN: the wait while a file is brought here. */
+
+/** How long a read may take before its wait is shown: a file that is here already never shows
+ * one. */
+const double k_wait_delay = 0.6;
+
+/** `urls` read once each through a file coordinator, off the main thread (an iCloud or other
+ * provider's file still in its cloud is downloaded by that); then `then` on the main thread with
+ * the paths to read, or `cancelled`. A read not done after #k_wait_delay shows a native alert with
+ * the file's name and Cancel, on the picker's own window, in every interface style; it goes when
+ * the read ends. Cancel stops the read (the coordinator's own cancel) and nothing is opened. */
+void coordinated_read(NSArray<NSURL *> *urls, void (^then)(NSArray<NSString *> *found, bool cancelled))
+{
+  NSMutableArray<NSFileCoordinator *> *coordinators = [NSMutableArray array];
+  for (NSUInteger i = 0; i < urls.count; i++) {
+    [coordinators addObject:[[NSFileCoordinator alloc] init]];
+  }
+  std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+  /* (Main thread only.) */
+  __block bool ended = false;
+  __block UIWindow *shown = nil;
+  void (^cancel)(void) = ^{
+    if (ended) {
+      return;
+    }
+    ended = true;
+    stop->store(true);
+    for (NSFileCoordinator *coordinator in coordinators) {
+      [coordinator cancel];
+    }
+    if (shown != nil && g_window == shown) {
+      window_close();
+    }
+    trace("files: the wait for %lu file(s) was cancelled", (unsigned long)urls.count);
+    then(@[], true);
+  };
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    NSMutableArray<NSString *> *found = [NSMutableArray array];
+    for (NSUInteger i = 0; i < urls.count && !stop->load(); i++) {
+      /* (Development: held as a download holds it.) */
+      while (g_dev_hold.load() && !stop->load()) {
+        usleep(50000);
+      }
+      NSURL *url = urls[i];
+      __block NSString *path = nil;
+      [coordinators[i] coordinateReadingItemAtURL:url
+                                          options:NSFileCoordinatorReadingWithoutChanges
+                                            error:nil
+                                       byAccessor:^(NSURL *readable) {
+                                         path = readable.path;
+                                       }];
+      [found addObject:path ?: url.path];
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (ended) {
+        return;
+      }
+      ended = true;
+      if (shown != nil && g_window == shown) {
+        window_close();
+      }
+      then(found, false);
+    });
+  });
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(k_wait_delay * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   if (ended) {
+                     return;
+                   }
+                   UIViewController *root = window_open();
+                   if (root == nil) {
+                     /* (Something else stands in the picker's window: the read goes on unseen.) */
+                     return;
+                   }
+                   NSString *name = urls.count == 1 ?
+                                        [NSString stringWithFormat:@"\u201c%@\u201d",
+                                                                   urls.firstObject.lastPathComponent] :
+                                        [NSString stringWithFormat:@"%lu Files",
+                                                                   (unsigned long)urls.count];
+                   UIAlertController *alert = [UIAlertController
+                       alertControllerWithTitle:[@"Downloading " stringByAppendingString:name]
+                                        message:@"Waiting for the file to arrive from its place in Files."
+                                 preferredStyle:UIAlertControllerStyleAlert];
+                   [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
+                                                             style:UIAlertActionStyleCancel
+                                                           handler:^(UIAlertAction *) {
+                                                             cancel();
+                                                           }]];
+                   shown = g_window;
+                   g_wait_window = g_window;
+                   g_wait_name = urls.count == 1 ? urls.firstObject.lastPathComponent : name;
+                   g_wait_cancel = cancel;
+                   g_waits_shown++;
+                   trace("files: waiting for %s", name.UTF8String ?: "?");
+                   UIWindow *window = g_window;
+                   dispatch_async(dispatch_get_main_queue(), ^{
+                     if (g_window == window) {
+                       [root presentViewController:alert animated:YES completion:nil];
+                     }
+                   });
+                 });
+}
+
+/** The picked URLs as paths in one folder, read through #coordinated_read, then `then` on the
+ * main thread (`cancelled`: the wait's Cancel). */
+void urls_to_paths(NSArray<NSURL *> *urls,
+                   void (^then)(std::vector<std::string> paths, bool cancelled))
 {
   for (NSURL *url in urls) {
     access_take(url);
   }
-  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    NSMutableArray<NSString *> *found = [NSMutableArray array];
-    for (NSURL *url in urls) {
-      NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] init];
-      __block NSString *path = nil;
-      [coordinator coordinateReadingItemAtURL:url
-                                      options:NSFileCoordinatorReadingWithoutChanges
-                                        error:nil
-                                   byAccessor:^(NSURL *readable) {
-                                     path = readable.path;
-                                   }];
-      [found addObject:path ?: url.path];
-    }
-    dispatch_async(dispatch_get_main_queue(), ^{
-      std::vector<std::string> paths;
-      NSString *folder = found.firstObject.stringByDeletingLastPathComponent;
-      for (NSString *path in found) {
-        /* (One folder, as the File Browser's selection is: `directory` and names.) */
-        if ([path.stringByDeletingLastPathComponent isEqualToString:folder]) {
-          paths.emplace_back(path.UTF8String ?: "");
-        }
+  coordinated_read(urls, ^(NSArray<NSString *> *found, const bool cancelled) {
+    std::vector<std::string> paths;
+    NSString *folder = found.firstObject.stringByDeletingLastPathComponent;
+    for (NSString *path in found) {
+      /* (One folder, as the File Browser's selection is: `directory` and names.) */
+      if ([path.stringByDeletingLastPathComponent isEqualToString:folder]) {
+        paths.emplace_back(path.UTF8String ?: "");
       }
-      then(paths);
-    });
+    }
+    then(paths, cancelled);
   });
 }
+
+/** A file to be read by its path (Recent Files, a script, Revert) that is not here yet: a
+ * provider's file with no data on this device (`SF_DATALESS`: reading it would block the main
+ * thread until the download ends). */
+bool path_not_here(const std::string &path)
+{
+  if (g_dev_hold.load()) {
+    return true;
+  }
+  struct stat st;
+  return stat(path.c_str(), &st) == 0 && (st.st_flags & SF_DATALESS) != 0;
+}
+/* -=S=- (usd, 12-15) END */
 
 /** Shows the picker for `types` (folders: `UTTypeFolder`); `picked` with the URLs, `cancelled`
  * otherwise, each after the picker's window is gone. */
@@ -908,10 +1071,553 @@ bool picker_show(NSArray<UTType *> *types,
   return true;
 }
 
+/* -------------------------------------------------------------------- */
+/** \name -=S=- (usd, 12-14; GitHub issue 30): a picture from Photos
+ *
+ * An operator that asks for an image is first asked "Photos" or "Files". Photos is the system's
+ * photo picker (`PHPickerViewController`): it runs outside the app, so it needs no permission and
+ * the app sees only what is picked. A picked picture is lent as a file for a moment only: it is
+ * copied into `Documents/Photos` (shown in Files under the app), and that copy is the answer, as a
+ * file from the document picker is.
+ * \{ */
+
+static bool extensions_have(const char *extension)
+{
+  return std::find(g_pending.extensions.begin(), g_pending.extensions.end(), extension) !=
+         g_pending.extensions.end();
+}
+
+/** The operator takes pictures (its filter has the common image endings). */
+static bool pictures_wanted()
+{
+  return extensions_have("png") && extensions_have("jpg");
+}
+
+/** -=S=- (usd, 12-16, issues 12 and 30) The operator takes movies (Add > Movie, a Movie Clip's
+ * Open, an image's Open): not one that takes sound files too (Add > Sound reads a movie's sound,
+ * but nobody looks for a sound in Photos). */
+static bool movies_wanted()
+{
+  return extensions_have("mp4") && extensions_have("mov") && !extensions_have("wav") &&
+         !extensions_have("mp3");
+}
+
+/** The operator is first asked "Photos" or "Files". */
+static bool image_source_wanted()
+{
+  return ELEM(g_pending.kind, Kind::OpenFile, Kind::OpenFiles) &&
+         (pictures_wanted() || movies_wanted());
+}
+
+/** Above this size the same-file check reads the two ends only. */
+static const unsigned long long k_photo_big = 8ull << 20;
+
+/** `held` is `base`, or `base` with the number a taken name gets ("IMG_0042 2"). */
+static bool photo_name_is(NSString *held, NSString *base)
+{
+  if ([held isEqualToString:base]) {
+    return true;
+  }
+  if (![held hasPrefix:[base stringByAppendingString:@" "]]) {
+    return false;
+  }
+  NSString *rest = [held substringFromIndex:base.length + 1];
+  return rest.length > 0 &&
+         [rest rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location ==
+             NSNotFound;
+}
+
+/** The first and the last megabyte of two files of `size` bytes are the same. */
+static bool photo_ends_equal(NSString *a, NSString *b, const unsigned long long size)
+{
+  NSFileHandle *fa = [NSFileHandle fileHandleForReadingAtPath:a];
+  NSFileHandle *fb = [NSFileHandle fileHandleForReadingAtPath:b];
+  if (fa == nil || fb == nil) {
+    return false;
+  }
+  const unsigned long long part = 1ull << 20;
+  bool same = true;
+  for (const unsigned long long at : {0ull, size > part ? size - part : 0ull}) {
+    @try {
+      [fa seekToFileOffset:at];
+      [fb seekToFileOffset:at];
+      NSData *da = [fa readDataOfLength:NSUInteger(part)];
+      NSData *db = [fb readDataOfLength:NSUInteger(part)];
+      same = same && da.length > 0 && [da isEqualToData:db];
+    }
+    @catch (NSException *) {
+      same = false;
+    }
+  }
+  [fa closeFile];
+  [fb closeFile];
+  return same;
+}
+
+/** `source` copied into `Documents/Photos` under `name`, a number added to a name that is taken;
+ * the copy's path (an identical file already there: its path, nothing copied), empty when it
+ * could not be made. Any thread. */
+static NSString *photo_copy_in(NSURL *source, NSString *name, bool *r_made = nullptr)
+{
+  if (r_made) {
+    *r_made = false;
+  }
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSString *folder = [ns(documents_dir()) stringByAppendingPathComponent:@"Photos"];
+  if (![files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil])
+  {
+    return nil;
+  }
+  NSString *base = name.stringByDeletingPathExtension;
+  NSString *extension = name.pathExtension.lowercaseString;
+  if (base.length == 0) {
+    base = @"Photo";
+  }
+  /* -=S=- (usd, 12-15) The same picture taken in before (picked twice, or converted to the same
+   * bytes): that file again, no "name 2". By content, whatever its name: same ending, same size,
+   * then the bytes. */
+  NSNumber *size = [files attributesOfItemAtPath:source.path error:nil][NSFileSize];
+  /* -=S=- (usd, 12-16) A big file (a video: comparing a gigabyte byte by byte took 5 s, measured)
+   * is the same when its name, its size and its first and last megabyte are. */
+  const bool big = size.unsignedLongLongValue > k_photo_big;
+  for (NSString *there in [files contentsOfDirectoryAtPath:folder error:nil]) {
+    NSString *held = [folder stringByAppendingPathComponent:there];
+    if (size == nil || ![there.pathExtension.lowercaseString isEqualToString:extension] ||
+        ![[files attributesOfItemAtPath:held error:nil][NSFileSize] isEqual:size])
+    {
+      continue;
+    }
+    if (big ? (photo_name_is(there.stringByDeletingPathExtension, base) &&
+               photo_ends_equal(source.path, held, size.unsignedLongLongValue)) :
+              [files contentsEqualAtPath:source.path andPath:held])
+    {
+      return held;
+    }
+  }
+  NSString *path = nil;
+  for (int n = 1; n < 10000; n++) {
+    NSString *file = n == 1 ? base : [NSString stringWithFormat:@"%@ %d", base, n];
+    path = [folder stringByAppendingPathComponent:extension.length ?
+                                                      [file stringByAppendingPathExtension:extension] :
+                                                      file];
+    if (![files fileExistsAtPath:path]) {
+      break;
+    }
+  }
+  if (![files copyItemAtURL:source toURL:[NSURL fileURLWithPath:path] error:nil]) {
+    return nil;
+  }
+  if (r_made) {
+    *r_made = true;
+  }
+  return path;
+}
+
+/** A picture Blender can't read (HEIC, what an iPad's camera saves: this build's image library
+ * has no HEVC decoder; a RAW file) written into `Documents/Photos` as one it can: a JPEG, or a
+ * PNG when it has transparency, with its color profile kept and its orientation baked in. Null
+ * when the system can't read `source` as a picture either. */
+static NSString *photo_convert_in(NSURL *source, NSString *name, bool *r_made = nullptr)
+{
+  if (r_made) {
+    *r_made = false;
+  }
+  CGImageSourceRef reader = CGImageSourceCreateWithURL((__bridge CFURLRef)source, nullptr);
+  if (reader == nullptr) {
+    return nil;
+  }
+  NSDictionary *properties = CFBridgingRelease(
+      CGImageSourceCopyPropertiesAtIndex(reader, 0, nullptr));
+  const double width = [properties[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue];
+  const double height = [properties[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue];
+  /* (The whole picture, turned as its orientation says: the "thumbnail" at its full size.) */
+  NSDictionary *whole = @{
+    (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+    (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform : @YES,
+    (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @(MAX(MAX(width, height), 1.0)),
+  };
+  CGImageRef image = CGImageSourceCreateThumbnailAtIndex(reader, 0, (__bridge CFDictionaryRef)whole);
+  CFRelease(reader);
+  if (image == nullptr) {
+    return nil;
+  }
+  /* (As the file says: the picture drawn for the turn may carry an alpha channel it never had.) */
+  const bool transparent = [properties[(__bridge NSString *)kCGImagePropertyHasAlpha] boolValue];
+  NSString *converted = [name.stringByDeletingPathExtension
+      stringByAppendingPathExtension:transparent ? @"png" : @"jpg"];
+  /* (Written beside the app's temporary files first, then copied in under a free name.) */
+  NSURL *temporary = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+                                                stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
+  CGImageDestinationRef writer = CGImageDestinationCreateWithURL(
+      (__bridge CFURLRef)temporary,
+      (__bridge CFStringRef)(transparent ? UTTypePNG : UTTypeJPEG).identifier, 1, nullptr);
+  bool written = false;
+  if (writer != nullptr) {
+    NSDictionary *options = @{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality : @0.92};
+    CGImageDestinationAddImage(writer, image, (__bridge CFDictionaryRef)options);
+    written = CGImageDestinationFinalize(writer);
+    CFRelease(writer);
+  }
+  CGImageRelease(image);
+  NSString *path = written ? photo_copy_in(temporary, converted, r_made) : nil;
+  [NSFileManager.defaultManager removeItemAtURL:temporary error:nil];
+  return path;
+}
+
+/** -=S=- (usd, 12-15) A picture stored turned, with a tag saying how to show it (a phone held
+ * upright stores the picture on its side): Blender does not read the tag, so the picture came in
+ * lying on its side (measured: a JPEG tagged "a quarter turn" opened 16 x 8, not 8 x 16). */
+static bool photo_is_turned(NSURL *source)
+{
+  CGImageSourceRef reader = CGImageSourceCreateWithURL((__bridge CFURLRef)source, nullptr);
+  if (reader == nullptr) {
+    return false;
+  }
+  NSDictionary *properties = CFBridgingRelease(
+      CGImageSourceCopyPropertiesAtIndex(reader, 0, nullptr));
+  CFRelease(reader);
+  NSNumber *orientation = properties[(__bridge NSString *)kCGImagePropertyOrientation];
+  return orientation != nil && orientation.intValue > 1;
+}
+
+/** A picture or movie from Photos taken into `Documents/Photos`: as it is when the operator
+ * reads its kind of file (by its name's ending) and it is stored upright; converted when it does
+ * not, or when it is stored turned (#photo_convert_in bakes the turn in). */
+static NSString *photo_take_in(NSURL *source,
+                               const std::vector<std::string> &extensions,
+                               bool *r_made = nullptr)
+{
+  NSString *name = source.lastPathComponent;
+  /* (Blender lists .heic and .heif among its pictures' endings, but this build decodes neither:
+   * an image loaded from one has no size, measured 12-15.) */
+  NSString *ending = name.pathExtension.lowercaseString;
+  const bool unread = [@[ @"heic", @"heif", @"heics", @"heifs" ] containsObject:ending];
+  if (!unread && name_has_extension(name.UTF8String ?: "", extensions) && !photo_is_turned(source))
+  {
+    return photo_copy_in(source, name, r_made);
+  }
+  NSString *converted = photo_convert_in(source, name, r_made);
+  return converted ?: photo_copy_in(source, name, r_made);
+}
+
+/** The pictures copied in, as the document picker's answer for the operator still waiting. */
+static void photos_answer(const wmOperator *op, NSArray<NSString *> *copies)
+{
+  std::vector<std::string> paths;
+  for (NSString *path in copies) {
+    paths.emplace_back(path.UTF8String ?: "");
+  }
+  enqueue_edit(nullptr, [op, paths](bContext *C) {
+    if (!(g_pending.active && g_pending.op == op)) {
+      return;
+    }
+    if (paths.empty()) {
+      WM_global_report(RPT_ERROR, "The picture could not be copied from Photos");
+      finish(C, false, {});
+      return;
+    }
+    trace("files: %s for %s: %d from Photos", kind_name(g_pending.kind), g_pending.idname.c_str(),
+          int(paths.size()));
+    answer_picked(C, paths);
+  });
+}
+
+/** -=S=- (usd, 12-16, issues 12 and 30) What Photos hands over, taken in off the main thread and
+ * answered. `load(i, got)` starts item `i` and calls `got` once, on any thread, with the lent file
+ * (there only until `got` returns) or nil; its progress, when it has one, is what Cancel stops.
+ * A hand-over not done after #k_wait_delay (a video still in iCloud, a long clip being prepared)
+ * shows a native alert with the item's name and Cancel, as a file being downloaded does
+ * (#coordinated_read). Cancel: the selector ends as the picker's own Cancel ends it, and no copy
+ * this hand-over made stays in `Documents/Photos`. */
+static void photos_hand_over(const wmOperator *op,
+                             NSString *name,
+                             const NSUInteger count,
+                             const std::vector<std::string> &extensions,
+                             NSProgress * (^load)(NSUInteger index, void (^got)(NSURL *url)))
+{
+  NSMutableArray<NSString *> *copies = [NSMutableArray array];
+  NSMutableArray<NSString *> *made = [NSMutableArray array];
+  NSMutableArray<NSProgress *> *running = [NSMutableArray array];
+  std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>>(false);
+  dispatch_group_t group = dispatch_group_create();
+  /* (Main thread only.) */
+  __block bool ended = false;
+  __block UIWindow *shown = nil;
+  auto still_this = [op]() { return g_pending.active && g_pending.op == op; };
+  void (^cancel)(void) = ^{
+    if (ended) {
+      return;
+    }
+    ended = true;
+    stop->store(true);
+    for (NSProgress *progress in running) {
+      [progress cancel];
+    }
+    if (shown != nil && g_window == shown) {
+      window_close();
+    }
+    trace("files: the hand-over from Photos was cancelled");
+    enqueue_edit(nullptr, [=](bContext *C) {
+      if (still_this()) {
+        finish(C, false, {});
+      }
+    });
+  };
+  for (NSUInteger i = 0; i < count; i++) {
+    dispatch_group_enter(group);
+    NSProgress *progress = load(i, ^(NSURL *url) {
+      bool was_made = false;
+      const bool take = url != nil && !stop->load();
+      /* -=S=- (usd, 12-18): the bench holds a copy under way here, as a long copy is, so that a
+       * Cancel can come while it runs ("holdcopy:on"). */
+      while (take && g_dev_hold_copy.load()) {
+        usleep(50000);
+      }
+      NSString *copy = take ? photo_take_in(url, extensions, &was_made) : nil;
+      @synchronized(copies) {
+        if (copy) {
+          [copies addObject:copy];
+          if (was_made) {
+            [made addObject:copy];
+          }
+        }
+      }
+      dispatch_group_leave(group);
+    });
+    if (progress) {
+      [running addObject:progress];
+    }
+  }
+  dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+    if (ended) {
+      /* (Cancelled: what was copied before the Cancel, or in spite of it, goes again.) */
+      for (NSString *path in made) {
+        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+      }
+      return;
+    }
+    ended = true;
+    if (shown != nil && g_window == shown) {
+      window_close();
+    }
+    photos_answer(op, copies);
+  });
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(k_wait_delay * NSEC_PER_SEC)),
+                 dispatch_get_main_queue(), ^{
+                   if (ended) {
+                     return;
+                   }
+                   UIViewController *root = window_open();
+                   if (root == nil) {
+                     return;
+                   }
+                   NSString *what = count == 1 && name.length ?
+                                        [NSString stringWithFormat:@"\u201c%@\u201d", name] :
+                                        [NSString stringWithFormat:@"%lu Items",
+                                                                   (unsigned long)count];
+                   UIAlertController *alert = [UIAlertController
+                       alertControllerWithTitle:[NSString
+                                                    stringWithFormat:@"Getting %@ from Photos", what]
+                                        message:@"Waiting for Photos to hand it over."
+                                 preferredStyle:UIAlertControllerStyleAlert];
+                   [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
+                                                             style:UIAlertActionStyleCancel
+                                                           handler:^(UIAlertAction *) {
+                                                             cancel();
+                                                           }]];
+                   shown = g_window;
+                   g_wait_window = g_window;
+                   g_wait_name = count == 1 && name.length ? name : what;
+                   g_wait_cancel = cancel;
+                   g_waits_shown++;
+                   trace("files: waiting for Photos to hand over %s", what.UTF8String ?: "?");
+                   UIWindow *window = g_window;
+                   dispatch_async(dispatch_get_main_queue(), ^{
+                     if (g_window == window) {
+                       [root presentViewController:alert animated:YES completion:nil];
+                     }
+                   });
+                 });
+}
+
+static void photos_show()
+{
+  const wmOperator *op = g_pending.op;
+  auto still_this = [op]() { return g_pending.active && g_pending.op == op; };
+  auto cancel = [=]() {
+    enqueue_edit(nullptr, [=](bContext *C) {
+      if (still_this()) {
+        finish(C, false, {});
+      }
+    });
+  };
+  UIViewController *root = window_open();
+  if (root == nil) {
+    cancel();
+    return;
+  }
+  /* (No photo library named: the picker runs out of process and asks for no permission.) */
+  PHPickerConfiguration *config = [[PHPickerConfiguration alloc] init];
+  config.selectionLimit = g_pending.kind == Kind::OpenFiles ? 0 : 1;
+  /* -=S=- (usd, 12-16, issues 12 and 30): videos where the operator takes movies, and only
+   * videos where it takes no pictures (Add > Movie). */
+  const bool pictures = pictures_wanted();
+  const bool movies = movies_wanted();
+  config.filter = (pictures && movies) ? [PHPickerFilter anyFilterMatchingSubfilters:@[
+    PHPickerFilter.imagesFilter, PHPickerFilter.videosFilter
+  ]] :
+                  movies ? PHPickerFilter.videosFilter :
+                           PHPickerFilter.imagesFilter;
+  /* (Pictures only: a kind every app reads, so the picker hands a HEIC over as a JPEG. This
+   * build's Blender reads no HEIC, measured 12-15; what still arrives in a kind it can't read is
+   * converted on the way in, #photo_take_in. With movies: the file as it is. This build decodes
+   * what a camera records, HEVC, 10-bit HLG, 4K 60 and ProRes, picture and sound (measured
+   * 12-16), and the compatible kind would make the system convert a whole clip to H.264 first,
+   * about twice its length on a Mac.) */
+  config.preferredAssetRepresentationMode = movies ?
+                                                PHPickerConfigurationAssetRepresentationModeCurrent :
+                                                PHPickerConfigurationAssetRepresentationModeCompatible;
+  const std::vector<std::string> extensions = g_pending.extensions;
+  PHPickerViewController *picker = [[PHPickerViewController alloc] initWithConfiguration:config];
+  SHPhotosPickerDelegate *delegate = [[SHPhotosPickerDelegate alloc] init];
+  delegate.onPick = ^(NSArray<PHPickerResult *> *results) {
+    window_close();
+    if (!still_this() || results.count == 0) {
+      cancel();
+      return;
+    }
+    NSMutableArray<NSItemProvider *> *providers = [NSMutableArray array];
+    NSMutableArray<NSString *> *types = [NSMutableArray array];
+    for (PHPickerResult *result in results) {
+      NSItemProvider *provider = result.itemProvider;
+      for (NSString *identifier in provider.registeredTypeIdentifiers) {
+        UTType *found = [UTType typeWithIdentifier:identifier];
+        if ((pictures && [found conformsToType:UTTypeImage]) ||
+            (movies && [found conformsToType:UTTypeMovie]))
+        {
+          [providers addObject:provider];
+          [types addObject:identifier];
+          break;
+        }
+      }
+    }
+    photos_hand_over(op, providers.firstObject.suggestedName, providers.count, extensions,
+                     ^NSProgress *(const NSUInteger index, void (^got)(NSURL *url)) {
+                       return [providers[index]
+                           loadFileRepresentationForTypeIdentifier:types[index]
+                                                 completionHandler:^(NSURL *url, NSError *) {
+                                                   /* (The file is there only until this
+                                                    * returns.) */
+                                                   got(url);
+                                                 }];
+                     });
+  };
+  picker.delegate = delegate;
+  g_delegate = delegate;
+  g_photos_shown = true;
+  g_pickers_shown++;
+  UIWindow *window = g_window;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (g_window == window) {
+      [root presentViewController:picker animated:YES completion:nil];
+    }
+  });
+}
+
+/** "Photos" or "Files", on the picker's own window; false when it can't be shown. */
+static bool source_choice_show()
+{
+  const wmOperator *op = g_pending.op;
+  auto still_this = [op]() { return g_pending.active && g_pending.op == op; };
+  UIViewController *root = window_open();
+  if (root == nil) {
+    return false;
+  }
+  g_source_photos = ^{
+    window_close();
+    if (still_this()) {
+      photos_show();
+    }
+  };
+  g_source_files = ^{
+    window_close();
+    if (still_this()) {
+      g_pending.source_chosen = true;
+      open_show();
+    }
+  };
+  /* (The operator's own name as Blender shows it: "Open Image", "Replace Image", "Open Clip".) */
+  const wmOperatorType *ot = WM_operatortype_find(g_pending.idname.c_str(), true);
+  NSString *title = ot && ot->name ? ns(ot->name) : @"Open Image";
+  UIAlertController *alert = [UIAlertController
+      alertControllerWithTitle:title
+                       message:nil
+                preferredStyle:UIAlertControllerStyleAlert];
+  [alert addAction:[UIAlertAction actionWithTitle:@"Photos"
+                                            style:UIAlertActionStyleDefault
+                                          handler:^(UIAlertAction *) {
+                                            if (g_source_photos) {
+                                              g_source_photos();
+                                            }
+                                          }]];
+  [alert addAction:[UIAlertAction actionWithTitle:@"Files"
+                                            style:UIAlertActionStyleDefault
+                                          handler:^(UIAlertAction *) {
+                                            if (g_source_files) {
+                                              g_source_files();
+                                            }
+                                          }]];
+  [alert addAction:[UIAlertAction actionWithTitle:@"Cancel"
+                                            style:UIAlertActionStyleCancel
+                                          handler:^(UIAlertAction *) {
+                                            window_close();
+                                            enqueue_edit(nullptr, [=](bContext *C) {
+                                              if (still_this()) {
+                                                finish(C, false, {});
+                                              }
+                                            });
+                                          }]];
+  UIWindow *window = g_window;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (g_window == window) {
+      [root presentViewController:alert animated:YES completion:nil];
+    }
+  });
+  return true;
+}
+
+/** \} */
+
+/** The picker's URLs for the selector of `op`: read (-=S=- usd, 12-15: with the wait's Cancel
+ * ending the selector as the picker's own Cancel does), then answered. */
+void picked_urls(const wmOperator *op, NSArray<NSURL *> *urls)
+{
+  auto still_this = [op]() { return g_pending.active && g_pending.op == op; };
+  urls_to_paths(urls, ^(std::vector<std::string> paths, const bool cancelled) {
+    enqueue_edit(nullptr, [=](bContext *C) {
+      if (!still_this()) {
+        return;
+      }
+      if (cancelled) {
+        finish(C, false, {});
+        return;
+      }
+      /* (The names checked against the operator's endings first, then a library's
+       * contents or an importer's options: #answer_picked, as the bench's pick: does.) */
+      answer_picked(C, paths);
+    });
+  });
+}
+
 void open_show()
 {
   const Kind kind = g_pending.kind;
   const wmOperator *op = g_pending.op;
+  /* -=S=- (usd, 12-14, issue 30): a picture can come from Photos. */
+  if (image_source_wanted() && !g_pending.source_chosen && source_choice_show()) {
+    g_pending.picker_shown = true;
+    return;
+  }
   NSArray<UTType *> *types = picker_types(kind);
   auto still_this = [op]() { return g_pending.active && g_pending.op == op; };
   g_pending.picker_shown = picker_show(
@@ -926,16 +1632,7 @@ void open_show()
         if (folder.length) {
           [NSUserDefaults.standardUserDefaults setObject:folder forKey:k_last_folder];
         }
-        urls_to_paths(urls, ^(std::vector<std::string> paths) {
-          enqueue_edit(nullptr, [=](bContext *C) {
-            if (!still_this()) {
-              return;
-            }
-            /* (The names checked against the operator's endings first, then a library's
-             * contents or an importer's options: #answer_picked, as the bench's pick: does.) */
-            answer_picked(C, paths);
-          });
-        });
+        picked_urls(op, urls);
       },
       ^{
         enqueue_edit(nullptr, [=](bContext *C) {
@@ -1541,6 +2238,7 @@ void answer_picked(bContext *C, const std::vector<std::string> &paths)
         if (!folder.empty()) {
           g_pending.folder = folder;
         }
+        g_pending.source_chosen = true; /* -=S=- (usd, 12-14): another file, from Files. */
         /* UIKit work outside Blender's event handling, as the first picker. */
         dispatch_async(dispatch_get_main_queue(), ^{
           if (g_pending.active && g_pending.op == op) {
@@ -1991,6 +2689,16 @@ void library_show(bContext *C, const std::string &path)
 /** \name Blender's side
  * \{ */
 
+/** -=S=- (usd, 12-14; GitHub issues 12, 30, 37): the iPad's picker and sheets answer a file request
+ * in every interface style, not only in Touch. Blender's File Browser sees only the app's own
+ * folders on the iPad, so in Desktop style (and the -=S=- style) nothing on the iPad, in iCloud
+ * Drive or another provider could be opened, saved to or loaded as an image. The picker and the
+ * sheets present on a window of their own above the scene's, so no Touch frame is needed. */
+static bool files_native_here()
+{
+  return !G.background;
+}
+
 bool fileselect_native(bContext *C, wmOperator *op)
 {
   /* A selector asked for while an older one is up: the older one's views go and its record is
@@ -2014,7 +2722,7 @@ bool fileselect_native(bContext *C, wmOperator *op)
     }
   }
   prune(C);
-  if (op == nullptr || !frame_active() || SHARIT_DEV_SWITCH("touch_files_off_")) {
+  if (op == nullptr || !files_native_here() || SHARIT_DEV_SWITCH("touch_files_off_")) {
     return false;
   }
   Pending pending;
@@ -2094,6 +2802,7 @@ void files_operatortypes()
 
 bool fileselect_native_take(const wmOperator *op)
 {
+  work_wait_operator_taken(op); /* -=S=- (usd, 12-15, issue 39): it runs now. */
   return g_native_ops.erase(op) > 0;
 }
 
@@ -2112,11 +2821,34 @@ static bool path_outside_app(const std::string &path)
   return !path.empty() && path[0] == '/' && !inside(home) && !inside(bundle);
 }
 
+static bool file_unreadable_ask_inner(bContext *C, const char *filepath);
+
+/* -=S=- (usd, 12-16, GitHub issue 39): where every read of a .blend begins (`WM_file_read`: the
+ * top row's Open, a recent file, a file handed over by another app, Revert, Recover). When the
+ * read goes on, the wait's card is given to the screen first: Blender's read holds the main
+ * thread, and a big file showed a still screen. It shows after 0.6 s, so a small file never
+ * flashes it (`sharit_work_wait.mm`). */
 bool file_unreadable_ask(bContext *C, const char *filepath)
+{
+  if (file_unreadable_ask_inner(C, filepath)) {
+    return true;
+  }
+  if (filepath && filepath[0] && C && CTX_wm_window(C) && files_native_here() &&
+      BLI_exists(filepath))
+  {
+    const std::string line = "Opening \u201c" + std::string(BLI_path_basename(filepath)) +
+                             "\u201d";
+    work_wait_begin_now(C, line.c_str(), "File opened");
+  }
+  return false;
+}
+/* -=S=- (usd, 12-16) END */
+
+static bool file_unreadable_ask_inner(bContext *C, const char *filepath)
 {
   const bool chained = g_unreadable_chain;
   g_unreadable_chain = false;
-  if (filepath == nullptr || !filepath[0] || G.background || !frame_active() ||
+  if (filepath == nullptr || !filepath[0] || !files_native_here() ||
       SHARIT_DEV_SWITCH("touch_files_off_") || C == nullptr || CTX_wm_window(C) == nullptr)
   {
     return false;
@@ -2127,6 +2859,40 @@ bool file_unreadable_ask(bContext *C, const char *filepath)
   }
   /* (The access first, as Blender's read takes it: through the path's bookmark.) */
   GHOST_ISystem::getSystem()->startSecurityScopedFileAccess(filepath);
+  /* -=S=- (usd, 12-15, GitHub issue 39): a file not on this device yet is brought here off the
+   * main thread, with the wait shown, and Open runs again for it when it has come: Blender's own
+   * read of it would hold the main thread for the whole download, with nothing shown. */
+  if (g_read_ready.erase(path) == 0 && path_not_here(path)) {
+    NSURL *url = [NSURL fileURLWithPath:ns(path)];
+    /* What this read was asked with, carried to the Open that runs again: whether the file's
+     * scripts may run (Trusted Source) and whether its interface is loaded. Blender's operators
+     * set both globals from their own options just before they read (`wm_open_mainfile__open`,
+     * Revert, Recover): the second Open is never more trusting than the first. */
+    const bool scripts = (G.f & G_FLAG_SCRIPT_AUTOEXEC) != 0;
+    const bool load_ui = (G.fileflags & G_FILE_NO_UI) == 0;
+    coordinated_read(@[ url ], ^(NSArray<NSString *> *, const bool cancelled) {
+      if (cancelled) {
+        return;
+      }
+      enqueue_edit(nullptr, [path, scripts, load_ui](bContext *C) {
+        wmOperatorType *ot = WM_operatortype_find("WM_OT_open_mainfile", false);
+        if (ot == nullptr) {
+          return;
+        }
+        /* (Its open state, `OPEN_MAINFILE_STATE_OPEN`, 2 in `wm_files.cc`: "Save changes?" was
+         * answered on the way to this file already.) */
+        g_read_ready.insert(path);
+        door::operator_call(C, ot, true,
+                            {{"filepath", path},
+                             {"state", "2"},
+                             {"use_scripts", scripts ? "True" : "False"},
+                             {"load_ui", load_ui ? "True" : "False"}});
+        g_read_ready.erase(path);
+      });
+    });
+    trace("files: \"%s\" is not on this device yet: read off the main thread first", filepath);
+    return true;
+  }
   if (BLI_exists(filepath) && access(filepath, R_OK) == 0) {
     return false;
   }
@@ -2191,6 +2957,26 @@ bool file_unreadable_ask(bContext *C, const char *filepath)
  * can't tap in it.
  * \{ */
 
+/* -=S=- (usd, 12-16): see `ED_sharit_frame.hh`. */
+void path_label_shorten(char *path, const size_t path_maxncpy)
+{
+  /* (The system names the container with or without "/private" before it.) */
+  auto bare = [](const std::string &p) {
+    return p.rfind("/private/", 0) == 0 ? p.substr(8) : p;
+  };
+  const std::string documents = bare(documents_dir());
+  const std::string given = bare(path ? path : "");
+  if (documents.empty() || given.size() <= documents.size() + 1 ||
+      given.compare(0, documents.size(), documents) != 0 || given[documents.size()] != '/')
+  {
+    return;
+  }
+  /* (The Files app names the folder by the app's name and never says "Documents": the path is
+   * shown from the folder inside it, "Photos/IMG_0500.mp4".) */
+  const std::string shown = given.substr(documents.size() + 1);
+  BLI_strncpy(path, shown.c_str(), path_maxncpy);
+}
+
 void files_check_tick(bContext *C)
 {
   static double last = 0.0;
@@ -2234,7 +3020,16 @@ void files_check_tick(bContext *C)
           answer += std::string(" ") + (type.identifier.UTF8String ?: "?");
         }
       }
-      answer += g_window != nil ? "; system picker shown" : "; no system picker";
+      /* -=S=- (usd, 12-14, issue 30) */
+      if (g_source_photos != nil) {
+        answer += "; source choice shown";
+      }
+      else if (g_photos_shown) {
+        answer += "; photos picker shown";
+      }
+      else {
+        answer += g_window != nil ? "; system picker shown" : "; no system picker";
+      }
       answer += " (picker " + std::to_string(g_pickers_shown) + ")";
       if (g_pending.kind == Kind::Save) {
         answer += "; name '" + g_pending.name + "' extension '" + g_pending.extension + "' in '" +
@@ -2251,6 +3046,65 @@ void files_check_tick(bContext *C)
     GHOST_iosFileAccessCounts(&held, &bookmarks);
     answer += "; access held for " + std::to_string(held) + " paths, " + std::to_string(bookmarks) +
               " bookmarks kept";
+    /* -=S=- (usd, 12-15, issue 39) */
+    if (g_wait_name != nil && g_wait_window != nil && g_wait_window == g_window) {
+      answer += std::string("; waiting for '") + (g_wait_name.UTF8String ?: "?") + "'";
+    }
+    answer += "; " + std::to_string(g_waits_shown) + " waits shown";
+  }
+  /* -=S=- (usd, 12-15, issue 39): "hold:on" holds every coordinated read as a download does (and
+   * counts every outside file read by its path as not here yet), "hold:off" lets them go;
+   * "wait:cancel" is the wait's Cancel; "pickread:<path under Documents>" answers the selector
+   * as the system's picker does, through the coordinated read ("pick:" goes past it). */
+  else if (step == "workwait:read") {
+    answer = work_wait_read(); /* -=S=- (usd, 12-15, issue 39) */
+  }
+  else if (step == "hold:on" || step == "hold:off") {
+    g_dev_hold.store(step == "hold:on");
+    answer = step == "hold:on" ? "holding" : "let go";
+  }
+  /* -=S=- (usd, 12-18) */
+  else if (step == "holdcopy:on" || step == "holdcopy:off") {
+    g_dev_hold_copy.store(step == "holdcopy:on");
+    answer = step == "holdcopy:on" ? "holding the copy" : "copy let go";
+  }
+  else if (step == "wait:cancel") {
+    void (^press)(void) = g_wait_cancel;
+    if (press == nil) {
+      answer = "no wait shown FAIL";
+    }
+    else {
+      press();
+      answer = "cancelled";
+    }
+  }
+  else if (step.rfind("pickread:", 0) == 0) {
+    const std::string path = documents_dir() + "/" + step.substr(9);
+    if (!alive || g_pending.kind == Kind::Save) {
+      answer = "no selector shown FAIL";
+    }
+    else if (!BLI_exists(path.c_str())) {
+      answer = "no such file FAIL";
+    }
+    else {
+      window_close();
+      picked_urls(g_pending.op, @[ [NSURL fileURLWithPath:ns(path)] ]);
+      answer = "picked 1";
+    }
+  }
+  /* -=S=- (usd, 12-16): "label:<path>" answers the path as a label shows it
+   * (#path_label_shorten); "~" stands for the app's home. */
+  else if (step.rfind("label:", 0) == 0) {
+    std::string given = step.substr(6);
+    const size_t home = given.find('~');
+    if (home != std::string::npos) {
+      given.replace(home, 1,
+                    documents_dir().substr(0, documents_dir().size() - strlen("/Documents")));
+    }
+    char shown[FILE_MAX];
+    BLI_strncpy(shown, given.c_str(), sizeof(shown));
+    path_label_shorten(shown, sizeof(shown));
+    answer = shown;
   }
   else if (step.rfind("outside:", 0) == 0) {
     /* A file under Documents counted as outside the app's folders (a check can't put one there). */
@@ -2311,6 +3165,61 @@ void files_check_tick(bContext *C)
         }
       });
       answer = "picked " + std::to_string(paths.size());
+    }
+  }
+  /* -=S=- (usd, 12-14, issue 30): the choice's buttons, and a picture as the photo picker hands
+   * it over ("photo:<path under Documents>": copied in and answered as a pick from Photos is). */
+  else if (step == "source:photos" || step == "source:files") {
+    void (^press)(void) = step == "source:photos" ? g_source_photos : g_source_files;
+    if (!alive || press == nil) {
+      answer = "no source choice FAIL";
+    }
+    else {
+      press();
+      answer = step.substr(7);
+    }
+  }
+  else if (step.rfind("photo:", 0) == 0) {
+    const std::string source = documents_dir() + "/" + step.substr(6);
+    if (!alive || !image_source_wanted()) {
+      answer = "no image selector FAIL";
+    }
+    else if (!BLI_exists(source.c_str())) {
+      answer = "no such file FAIL";
+    }
+    else {
+      window_close();
+      NSURL *url = [NSURL fileURLWithPath:ns(source)];
+      NSString *copy = photo_take_in(url, g_pending.extensions);
+      photos_answer(g_pending.op, copy ? @[ copy ] : @[]);
+      answer = std::string("photo taken ") + (copy.UTF8String ?: "FAIL");
+    }
+  }
+  /* -=S=- (usd, 12-16): the same through the hand-over itself ("photowait:<path>"): off the main
+   * thread, held by "hold:on" as Photos holds a clip it is still preparing, with its wait and
+   * its Cancel ("wait:cancel"). */
+  else if (step.rfind("photowait:", 0) == 0) {
+    const std::string source = documents_dir() + "/" + step.substr(10);
+    if (!alive || !image_source_wanted()) {
+      answer = "no image selector FAIL";
+    }
+    else if (!BLI_exists(source.c_str())) {
+      answer = "no such file FAIL";
+    }
+    else {
+      window_close();
+      NSURL *url = [NSURL fileURLWithPath:ns(source)];
+      photos_hand_over(g_pending.op, url.lastPathComponent, 1, g_pending.extensions,
+                       ^NSProgress *(NSUInteger, void (^got)(NSURL *url)) {
+                         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                           while (g_dev_hold.load()) {
+                             usleep(50000);
+                           }
+                           got(url);
+                         });
+                         return (NSProgress *)nil;
+                       });
+      answer = "photo handed over";
     }
   }
   else if (step == "cancel") {

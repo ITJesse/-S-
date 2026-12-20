@@ -27,6 +27,7 @@
 #include <map>
 #include <set>
 #include <memory>
+#include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <string>
@@ -55,6 +56,7 @@
 #include "RNA_path.hh"
 
 #include "UI_interface.hh"
+#include "UI_view2d.hh"
 #include "WM_api.hh"
 #include "WM_types.hh"
 
@@ -77,6 +79,7 @@
 
 #include "RNA_prototypes.hh"
 #include "sharit_door.hh"
+#include "sharit_editor_canvas.hh"
 #include "sharit_internal.hh"
 #include "sharit_panel_desc.hh"
 #include "sharit_layout_reader.hh"
@@ -85,6 +88,8 @@
 
 #import "SKItems.h"
 #import "SKMenus.h"
+#import "SKNumberField.h"
+#import "SKNumberPad.h"
 #import "SKPanel.h"
 #import "SKPieMenu.h"
 #import "SKPopover.h"
@@ -254,6 +259,9 @@ struct NativePopup {
   int xy[2] = {0, 0};
   /** A submenu opened from a native menu's item: the parent's (hidden) region. */
   RegionRef parent;
+  /** -=S=- (interface, 12-15; B2) A row's context menu (Blender's right-click menu of the
+   * parent's button), not a submenu: its pick does not close the parent in Blender. */
+  bool context_menu = false;
   /** This menu opened a submenu: the pointer and the door's "popup that is open" are the
    * child's. Its own native menu is gone when the child is not a native menu (a search, a
    * dialog); it stays, with the child beside it, when it is (#keeps_menu). */
@@ -1419,7 +1427,22 @@ void picked(RegionRef region, const size_t index, const bool at_valid, const int
       }
       ui::button_execute(C, region, but);
     });
+    /* -=S=- (interface, 12-15; B2) A pick in a row's context menu (Add to Quick Favorites): the
+     * native menus all go with it, but to Blender the context menu is no submenu, so its OK
+     * left the menus under it open, with no native menu over them: Blender's own menus showed
+     * in Touch until another menu opened. They close with it, as at a press outside a menu. */
+    RegionRef under = p->context_menu ? p->parent : RegionRef();
     close_through_blender(*p, ui::RETURN_OK);
+    while (under) {
+      NativePopup *pp = find(under);
+      if (pp == nullptr) {
+        break;
+      }
+      under = pp->parent;
+      if (region_alive(*pp)) {
+        close_through_blender(*pp, ui::RETURN_CANCEL);
+      }
+    }
   });
 }
 
@@ -2426,13 +2449,36 @@ static std::string popover_set_from_block(const ui::Block &block,
       }
       PointerRNA owner = but.rnapoin;
       const std::string name = RNA_property_ui_name(but.rnaprop, &owner);
+      /* -=S=- (interface, 12-15; GitHub issue 13) `prop_search` over a collection (the Active
+       * Keying Set over the scene's `keying_sets_all`): Blender's button knows the collection
+       * its choices come from; the row carries it as a path from the same data-block, found
+       * again when the list opens. Without it a pointer that is no data-block listed nothing. */
+      std::string search;
+      if (but.type == ui::ButtonType::SearchMenu &&
+          RNA_property_type(but.rnaprop) == PROP_POINTER)
+      {
+        const ui::ButtonSearch &sbut = static_cast<const ui::ButtonSearch &>(but);
+        if (sbut.rnasearchprop != nullptr && sbut.rnasearchpoin.data != nullptr &&
+            sbut.rnasearchpoin.owner_id != nullptr &&
+            sbut.rnasearchpoin.owner_id == but.rnapoin.owner_id &&
+            RNA_property_type(sbut.rnasearchprop) == PROP_COLLECTION)
+        {
+          PointerRNA from = sbut.rnasearchpoin;
+          if (const std::optional<std::string> path = RNA_path_from_ID_to_property(
+                  &from, sbut.rnasearchprop);
+              path && !path->empty())
+          {
+            search = ", \"search\": \"" + json_text("id_data." + *path) + "\"";
+          }
+        }
+      }
       rows += std::string(rows.empty() ? "" : ",\n        ") + "{\"prop\": \"" + json_text(*address) +
               "\"" + (index >= 0 ? ", \"index\": " + std::to_string(index) : "") +
               ((text.empty() || text == name || but.type == ui::ButtonType::Row ||
                 RNA_property_type(but.rnaprop) == PROP_ENUM) ?
                    "" :
                    ", \"text\": \"" + json_text(text) + "\"") +
-              "}";
+              search + "}";
       settings++;
       continue;
     }
@@ -2555,8 +2601,34 @@ static std::string popup_set_from_block(const ui::Block &block,
 {
   std::string why;
   if (!SHARIT_DEV_SWITCH("touch_layout_reader_off_")) {
-    const ReadPanel read = layout_reader_read_block(
-        block, "SHARIT_PT_popover_" + panel, "", false);
+    ReadOptions options;
+    options.parts = true;
+    ReadPanel read = layout_reader_read_block(
+        block, "SHARIT_PT_popover_" + panel, "", false, options);
+    if (read.closed_part) {
+      /* -=S=- (interface, 12-16) Blender's block has a closed part (a child panel closed at
+       * first, the Outliner's Object Contents; `layout.panel(default_closed=True)`, Playback's
+       * Editors) and so not its rows: the panel is read from a block of the reader's own with
+       * every part opened, each part a section that opens and closes. Not with a row that
+       * presses a button of Blender's block (its place is in that block). */
+      bContext *C = static_cast<bContext *>(block.evil_C);
+      PanelType *pt = WM_paneltype_find(panel, true);
+      if (C && pt) {
+        ReadPanel own = layout_reader_read_popover(
+            C, pt, "SHARIT_PT_popover_" + panel, int(BLI_rctf_size_x(&block.rect)));
+        if (own.section_json.find("\"blender_button\"") != std::string::npos) {
+          own.whole = false;
+          own.unread.push_back("a part that opens and closes, closed, with a button of "
+                               "Blender's own");
+        }
+        static std::set<std::string> traced_parts;
+        if (traced_parts.insert(panel + (own.whole ? "+" : "-")).second) {
+          trace("popup: %s has a closed part: read with its parts opened (%s)", panel.c_str(),
+                own.whole ? "whole" : "not whole");
+        }
+        read = own;
+      }
+    }
     if (read.whole && !read.section_json.empty()) {
       /* (A popover has no header of its own: Blender's has none either.) */
       const std::string section = "{\"hide_header\": true, " + read.section_json.substr(1);
@@ -2584,6 +2656,103 @@ static std::string popup_set_from_block(const ui::Block &block,
 
 /** Whether a popup is a panel's popover shown natively; its set and height (0: as tall as its
  * rows). */
+/** -=S=- (interface, 12-14) Blender's Rename Active Item (F2) and Rename Marker popovers
+ * (`TOPBAR_PT_name`, `TOPBAR_PT_name_marker`, opened by `wm.call_panel`: a popover made in code,
+ * so it carries no panel type): known by their shape, a label and one text field on a name (the
+ * item's `name`, a node's `label`) and nothing else. Asked natively instead (#rename_native).
+ * `r_title`: the popover's own label ("Object Name", "Marker Name"...). */
+static bool supported_rename(const ui::PopupBlockHandle *handle,
+                             const ui::Block &block,
+                             std::string *r_title)
+{
+  if (!(block.flag & ui::BLOCK_POPOVER) || ui::popover_panel_type_get(handle) != nullptr ||
+      SHARIT_DEV_SWITCH("rename_native_off_"))
+  {
+    return false;
+  }
+  int fields = 0;
+  r_title->clear();
+  for (const std::unique_ptr<ui::Button> &but : block.buttons_ptrs) {
+    if (but->type == ui::ButtonType::Label) {
+      if (r_title->empty() && !but->str.empty()) {
+        *r_title = but->str;
+      }
+      continue;
+    }
+    if (ELEM(but->type, ui::ButtonType::Sepr, ui::ButtonType::SeprLine, ui::ButtonType::SeprSpacer))
+    {
+      continue;
+    }
+    if (but->type != ui::ButtonType::Text || but->rnaprop == nullptr ||
+        RNA_property_type(but->rnaprop) != PROP_STRING ||
+        !ELEM(StringRef(RNA_property_identifier(but->rnaprop)), "name", "label"))
+    {
+      return false;
+    }
+    fields++;
+  }
+  if (fields != 1) {
+    return false;
+  }
+  if (r_title->empty()) {
+    *r_title = IFACE_("Rename");
+  }
+  return true;
+}
+
+/** The rename popover's one text field (#supported_rename). */
+static ui::Button *rename_field(ui::Block &block)
+{
+  for (const std::unique_ptr<ui::Button> &but : block.buttons_ptrs) {
+    if (but->type == ui::ButtonType::Text && but->rnaprop != nullptr) {
+      return but.get();
+    }
+  }
+  return nullptr;
+}
+
+/** The rename's alert; its answer sets the property as the panels' fields do (the update, an
+ * undo step named after the property), then Blender's popover closes (OK or cancel). The field
+ * is found again in Blender's popover at the answer: no pointer of now is kept until then. */
+static void present_rename(bContext *C, ui::Block &block, NativePopup &p, const std::string &title)
+{
+  for (const std::unique_ptr<ui::Button> &but : block.buttons_ptrs) {
+    /* (Blender opens the field for typing right after this hook: the unseen field must not
+     * take the keyboard.) */
+    but->flag &= ~ui::BUT_ACTIVATE_ON_INIT;
+  }
+  ui::Button *field = rename_field(block);
+  const std::string initial = RNA_property_string_get(&field->rnapoin, field->rnaprop);
+  const RegionRef region = p.region;
+  const bool shown = rename_native(
+      C, title, initial, [region, initial](bContext *C, const std::string *name) {
+        NativePopup *pp = find(region);
+        if (pp == nullptr || !region_alive(*pp) || pp->handle() == nullptr ||
+            pp->handle()->region == nullptr)
+        {
+          return;
+        }
+        ui::Block *now = pp->handle()->region->runtime->uiblocks.first();
+        ui::Button *but = now ? rename_field(*now) : nullptr;
+        if (but != nullptr && name != nullptr && *name != initial) {
+          in_popup_context(C, *pp, [&]() {
+            Binding b;
+            b.ptr = but->rnapoin;
+            b.prop = but->rnaprop;
+            set_string(C, b, *name);
+            finish_edit(C, b, -1);
+          });
+          trace("rename: '%s' -> '%s'", initial.c_str(), name->c_str());
+        }
+        close_through_blender(*pp, name != nullptr ? ui::RETURN_OK : ui::RETURN_CANCEL);
+      });
+  if (!shown) {
+    /* (Another question is up: Blender's popover shows after all.) */
+    p.region->runtime->visible = true;
+    trace("rename: native alert not shown, Blender's popover");
+  }
+}
+
 static bool supported_popover(const ui::PopupBlockHandle *handle,
                               const ui::Block &block,
                               std::string *r_set,
@@ -3207,6 +3376,9 @@ bool popup_block_native(bContext *C, ui::PopupBlockHandle *handle, ui::Block *bl
   /* Or a pie: the kit's pie. */
   bool pie = false;
   int pie_buttons[8];
+  /* Or Rename Active Item / Rename Marker: the iPad's rename alert. */
+  bool rename = false;
+  std::string rename_title;
   /* Or a panel's popover: the kit's popover of the panel's rows. */
   bool popover = false;
   std::string popover_set, popover_panel;
@@ -3220,6 +3392,7 @@ bool popup_block_native(bContext *C, ui::PopupBlockHandle *handle, ui::Block *bl
                     supported_settings(*block, &settings_ptr)) ||
         (search = g_search_region == nullptr && search_button(*block) != nullptr) ||
         (pie = g_pie_region == nullptr && supported_pie(*block, pie_buttons, true)) ||
+        (rename = supported_rename(handle, *block, &rename_title)) ||
         (popover = g_popover_region == nullptr &&
                    supported_popover(handle, *block, &popover_set, &popover_height,
                                      &popover_panel, &popover_described)) ||
@@ -3257,6 +3430,7 @@ bool popup_block_native(bContext *C, ui::PopupBlockHandle *handle, ui::Block *bl
   p.region = handle->region;
   p.win = win;
   p.parent = parent;
+  p.context_menu = context_menu && parent;
   /* A menu's block tells its popup from a later one at the same address. A dialog's can't:
    * Blender frees and rebuilds a refreshing dialog's block (`popup_block_refresh`; an
    * operator's dialog does at once), so judged by its block the record was dropped as stale
@@ -3314,6 +3488,10 @@ bool popup_block_native(bContext *C, ui::PopupBlockHandle *handle, ui::Block *bl
   }
   if (pie) {
     present_pie(*block, p, pie_buttons);
+    return true;
+  }
+  if (rename) {
+    present_rename(C, *block, p, rename_title);
     return true;
   }
   if (popover) {
@@ -4041,5 +4219,306 @@ AssetShelf *popover_asset_shelf_now()
   const ui::Block *block = region ? region->runtime->uiblocks.first() : nullptr;
   return block ? shelf_of_block(*block) : nullptr;
 }
+
+/* -------------------------------------------------------------------- */
+/** \name One of Blender's property buttons, alone (the node canvas' tap)
+ * \{ */
+
+/** The button's property, keyed (`sharit_keys`): a pick in the menu or the pad's Done comes
+ * later, after an undo maybe, so the property is found again from its key then, never through
+ * the button's pointers. None when Blender can make no key for it (then nothing opens). */
+static std::optional<Binding> keyed_binding(const ui::Button &but)
+{
+  Binding binding;
+  binding.ptr = but.rnapoin;
+  binding.prop = but.rnaprop;
+  binding.index = RNA_property_array_check(but.rnaprop) ? but.rnaindex : -1;
+  binding_keyed(binding);
+  if (!binding.keyed) {
+    return std::nullopt;
+  }
+  return binding;
+}
+
+/** #keyed_binding's property found again now; false when what it names is gone. */
+static bool binding_now(bContext *C, Binding *r_binding)
+{
+  keys::IdCache ids(CTX_data_main(C));
+  return r_binding->keyed && binding_rebind(*r_binding, ids) && r_binding->valid();
+}
+
+/** An enum pull-down's menu: the kit's, anchored to the button where the canvas shows it; a pick
+ * sets the property as the panels do (one undo step). */
+static bool open_enum_menu(bContext *C, ARegion &region, const ui::Button &but)
+{
+  if (RNA_property_type(but.rnaprop) != PROP_ENUM) {
+    return false;
+  }
+  const std::optional<Binding> keyed = keyed_binding(but);
+  if (!keyed) {
+    return false;
+  }
+  const Binding binding = *keyed;
+  const PropInfo info = prop_info(C, binding);
+  const int current = get_enum(binding);
+  NSMutableArray<SKEnumItem *> *items = [NSMutableArray array];
+  for (const EnumItemInfo &item : info.items) {
+    if (item.separator) {
+      [items addObject:[SKEnumItem separatorWithName:item.name.empty() ?
+                                                         nil :
+                                                         @(item.name.c_str())]];
+      continue;
+    }
+    NSString *icon = item.icon.empty() ? nil : @(item.icon.c_str());
+    SKEnumItem *kit = [SKEnumItem itemWithIdentifier:@(item.identifier.c_str())
+                                                name:@(item.name.c_str())
+                                                icon:icon];
+    kit.value = item.value;
+    kit.itemDescription = item.description.empty() ? nil : @(item.description.c_str());
+    kit.checked = item.value == current;
+    [items addObject:kit];
+  }
+  if (items.count == 0) {
+    return false;
+  }
+  /* The anchor: over the button in the canvas (its block's space is the editor's 2D space). */
+  UIView *anchor = [[UIView alloc] initWithFrame:CGRectZero];
+  anchor.userInteractionEnabled = NO;
+  anchor.isAccessibilityElement = NO;
+  canvas::canvas_view_add(region,
+                          (__bridge void *)anchor,
+                          float2(but.rect.xmin, but.rect.ymax),
+                          float2(BLI_rctf_size_x(&but.rect), BLI_rctf_size_y(&but.rect)));
+  ARegion *region_ptr = &region;
+  NSString *title = @(info.name.c_str());
+  auto remove_anchor = [region_ptr, anchor]() {
+    next_turn([region_ptr, anchor](bContext *C) {
+      /* (The region may have gone with its area: removed only from one still shown.) */
+      wmWindowManager *wm = CTX_wm_manager(C);
+      for (wmWindow &win : wm->windows) {
+        ED_screen_areas_iter (&win, WM_window_get_active_screen(&win), area) {
+          if (BLI_findindex(&area->regionbase, region_ptr) != -1) {
+            canvas::canvas_view_remove(*region_ptr, (__bridge void *)anchor);
+            return;
+          }
+        }
+      }
+    });
+  };
+  dispatch_async(dispatch_get_main_queue(), ^{
+    if (anchor.window == nil) {
+      remove_anchor();
+      return;
+    }
+    SKMenuPopover *menu = [SKMenuPopover presentItems:items
+                                                title:title
+                                             fromRect:anchor.bounds
+                                               inView:anchor
+                                              handler:^(SKEnumItem *picked) {
+                                                const int value = int(picked.value);
+                                                next_turn([binding, value](bContext *C) {
+                                                  Binding b = binding;
+                                                  if (binding_now(C, &b)) {
+                                                    set_enum(C, b, value);
+                                                    finish_edit(C, b, -1);
+                                                  }
+                                                });
+                                                remove_anchor();
+                                              }];
+    menu.onCancel = ^{
+      remove_anchor();
+    };
+  });
+  return true;
+}
+
+/** A number: the kit's number pad, on a stand-in field laid over the button (as the panels'
+ * fields, with Blender's own text for the value and its reading of typed text); Done sets the
+ * property as the panels do (one undo step). (Blender's own text edit of the button began, but
+ * its pad never came up for a button in the node canvas, the bench, 12-10.) */
+static bool open_number_pad(bContext *C, ARegion &region, const ui::Button &but)
+{
+  if (!ELEM(RNA_property_type(but.rnaprop), PROP_FLOAT, PROP_INT)) {
+    return false;
+  }
+  const std::optional<Binding> keyed = keyed_binding(but);
+  if (!keyed) {
+    return false;
+  }
+  const Binding binding = *keyed;
+  const int index = binding.index;
+  const PropInfo info = prop_info(C, binding);
+  const double f = display_factor(C, info);
+  SKNumberField *field = [[SKNumberField alloc] initWithFrame:CGRectZero];
+  field.integer = info.kind == ValueKind::Int;
+  field.hardMin = info.hard_min * f;
+  field.hardMax = info.hard_max * f;
+  field.softMin = info.soft_min * f;
+  field.softMax = info.soft_max * f;
+  field.step = info.step;
+  field.precision = info.precision;
+  field.value = get_number(binding, index) * f;
+  field.label = @(info.name.c_str());
+  field.accessibilityLabel = field.label;
+  NSMutableArray<SKNumberPadUnit *> *units = [NSMutableArray array];
+  for (const std::pair<std::string, double> &unit : pad_units(C, info)) {
+    [units addObject:[SKNumberPadUnit unitWithSymbol:@(unit.first.c_str()) factor:unit.second]];
+  }
+  [SKNumberPad setUnits:units forField:field];
+  const PropInfo info_copy = info;
+  field.formatter = ^NSString *(double value) {
+    if (door::context() == nullptr) {
+      return [NSString stringWithFormat:@"%.*f", int(info_copy.precision), value];
+    }
+    return @(format_number(door::context(), binding, info_copy, value / f).c_str());
+  };
+  field.parser = ^BOOL(NSString *text, double *r_value) {
+    double v = 0.0;
+    bContext *C_now = door::context();
+    if (C_now == nullptr || !parse_number(C_now, info_copy, text.UTF8String, &v)) {
+      return [SKNumberField evaluateExpression:text unitSuffix:nil value:r_value];
+    }
+    *r_value = v * f;
+    return YES;
+  };
+  /* Invisible, over the button (Blender draws the value there): the pad points at it. */
+  field.alpha = 0.0;
+  field.userInteractionEnabled = NO;
+  canvas::canvas_view_add(region,
+                          (__bridge void *)field,
+                          float2(but.rect.xmin, but.rect.ymax),
+                          float2(BLI_rctf_size_x(&but.rect), BLI_rctf_size_y(&but.rect)));
+  ARegion *region_ptr = &region;
+  __weak SKNumberField *weak_field = field;
+  auto remove_field = [region_ptr, weak_field]() {
+    SKNumberField *gone = weak_field;
+    if (gone == nil) {
+      return;
+    }
+    next_turn([region_ptr, gone](bContext *C) {
+      wmWindowManager *wm = CTX_wm_manager(C);
+      for (wmWindow &win : wm->windows) {
+        ED_screen_areas_iter (&win, WM_window_get_active_screen(&win), area) {
+          if (BLI_findindex(&area->regionbase, region_ptr) != -1) {
+            canvas::canvas_view_remove(*region_ptr, (__bridge void *)gone);
+            return;
+          }
+        }
+      }
+    });
+  };
+  [field addAction:[UIAction actionWithHandler:^(UIAction *) {
+           SKNumberField *done = weak_field;
+           const double value = done ? done.value / f : 0.0;
+           next_turn([binding, index, value](bContext *C) {
+             Binding b = binding;
+             if (binding_now(C, &b)) {
+               set_number(C, b, index, value);
+               finish_edit(C, b, index);
+             }
+           });
+           remove_field();
+         }]
+      forControlEvents:UIControlEventEditingDidEnd];
+  [field addAction:[UIAction actionWithHandler:^(UIAction *) { remove_field(); }]
+      forControlEvents:SKControlEventEditingCancelled];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    SKNumberField *now = weak_field;
+    if (now == nil) {
+      return;
+    }
+    if (now.window != nil) {
+      [now beginTypedEdit]; /* As a tap on a field: its presenter shows the pad, anchored to it. */
+    }
+    if (now.window == nil || SKNumberPad.current.field != now) {
+      if (now.isTypedEditing) {
+        [now cancelTypedEdit];
+      }
+      remove_field();
+    }
+  });
+  return true;
+}
+
+static bool is_toggle(const ui::Button &but)
+{
+  return ELEM(but.type,
+              ui::ButtonType::Toggle,
+              ui::ButtonType::ToggleN,
+              ui::ButtonType::IconToggle,
+              ui::ButtonType::IconToggleN,
+              ui::ButtonType::Checkbox,
+              ui::ButtonType::CheckboxN);
+}
+
+bool panel_row_open_alone(bContext *C, ARegion *region, const int xy_region[2])
+{
+  if (C == nullptr || region == nullptr) {
+    return false;
+  }
+  /* The region shown in one of the windows (the context's may be none, or another). */
+  wmWindow *win = nullptr;
+  for (wmWindow &w : CTX_wm_manager(C)->windows) {
+    bScreen *screen = WM_window_get_active_screen(&w);
+    ED_screen_areas_iter (&w, screen, area) {
+      if (BLI_findindex(&area->regionbase, region) != -1) {
+        win = &w;
+      }
+    }
+  }
+  if (win == nullptr) {
+    return false;
+  }
+  /* The button under the point, by the buttons' own rectangles. A node editor's blocks are
+   * laid out in its 2D view (a button's rectangle is in view space, its block has no matrix of
+   * its own), so the point is taken to the view first. (Not #button_find_mouse_over_ex: it found
+   * none in the node canvas on the bench, 12-10.) */
+  float vx = 0.0f, vy = 0.0f;
+  ui::view2d_region_to_view(&region->v2d, float(xy_region[0]), float(xy_region[1]), &vx, &vy);
+  ui::Button *but = nullptr;
+  for (ui::Block &block : region->runtime->uiblocks) {
+    for (ui::Button &b : block.buttons()) {
+      if (but == nullptr && b.type != ui::ButtonType::Label &&
+          BLI_rctf_isect_pt(&b.rect, vx, vy))
+      {
+        but = &b;
+      }
+    }
+  }
+  if (but == nullptr || but->rnaprop == nullptr || but->rnapoin.data == nullptr ||
+      !ui::button_is_editable(but))
+  {
+    return false;
+  }
+  /* A pull-down: its menu. (Blender's own opens on a press it is given, not on the "open" event
+   * Blender sends a button it focuses, so it is the kit's here, as the panels' pull-downs.) */
+  if (but->type == ui::ButtonType::Menu) {
+    return open_enum_menu(C, *region, *but);
+  }
+  /* A number: the number pad. */
+  if (ELEM(but->type, ui::ButtonType::Num, ui::ButtonType::NumSlider)) {
+    return open_number_pad(C, *region, *but);
+  }
+  /* A checkbox, a toggle, an expanded enum's item: set as the panels set it (one undo step). */
+  Binding b;
+  b.ptr = but->rnapoin;
+  b.prop = but->rnaprop;
+  b.index = but->rnaindex;
+  if (is_toggle(*but) && RNA_property_type(but->rnaprop) == PROP_BOOLEAN) {
+    const int index = RNA_property_array_check(but->rnaprop) ? but->rnaindex : -1;
+    b.index = index;
+    set_bool(C, b, index, !get_bool(b, index));
+    finish_edit(C, b, index);
+    return true;
+  }
+  if (but->type == ui::ButtonType::Row && RNA_property_type(but->rnaprop) == PROP_ENUM) {
+    set_enum(C, b, int(but->hardmax));
+    finish_edit(C, b, -1);
+    return true;
+  }
+  return false;
+}
+
+/** \} */
 
 }  // namespace blender::ed::sharit

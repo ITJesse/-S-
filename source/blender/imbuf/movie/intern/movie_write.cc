@@ -19,6 +19,7 @@
 
 #include "BKE_report.hh"
 #include "BKE_scene.hh"
+#include "BKE_sharit_render_output.hh" /* -=S=- */
 
 #ifdef WITH_FFMPEG
 #  include <cstdio>
@@ -1617,7 +1618,11 @@ static bool ffmpeg_filepath_get(MovieWriter *context,
     efra = rd->efra;
   }
 
-  BLI_strncpy(filepath, rd->pic, FILE_MAX);
+  char sharit_base[FILE_MAX]; /* -=S=- (usd, issue 6): the base a render can be written to. */
+  BLI_strncpy(filepath,
+              bke::sharit::render_output_base(
+                  rd->pic, BKE_main_blendfile_path_from_global(), sharit_base),
+              FILE_MAX);
 
   bke::path_templates::VariableMap template_variables;
   BKE_add_template_variables_general(template_variables, &scene->id, project);

@@ -20,7 +20,26 @@
 #include "WM_api.hh"
 #include "WM_types.hh"
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+#  include "DNA_userdef_types.h" /* -=S=- (editors, 12-16) #tooltips_left_out */
+#endif
+
 namespace blender {
+
+#ifdef WITH_APPLE_CROSSPLATFORM
+/**
+ * -=S=- (editors, 12-16; the master, with the user's rule that nothing Blender-drawn shows in
+ * Touch) Blender's own tooltips are left out of Touch: the native controls have their own help,
+ * and a Blender tooltip came up over Blender's own drawing where the Pencil hovered (its hover
+ * moves Blender's pointer) or where the pointer was left (40 pt below a native control). The
+ * Desktop style keeps every tooltip. The tooltip's timer has no other job: it is read only to make
+ * the tooltip (`wm_event_system.cc`).
+ */
+static bool tooltips_left_out()
+{
+  return U.interface_style.style == USER_INTERFACE_STYLE_TOUCH;
+}
+#endif
 
 static double g_tooltip_time_closed;
 double WM_tooltip_time_closed()
@@ -47,6 +66,11 @@ void WM_tooltip_timer_init_ex(
     bContext *C, wmWindow *win, ScrArea *area, ARegion *region, wmTooltipInitFn init, double delay)
 {
   WM_tooltip_timer_clear(C, win);
+#ifdef WITH_APPLE_CROSSPLATFORM
+  if (tooltips_left_out()) {
+    return; /* -=S=- No timer: no tooltip of Blender's in Touch. */
+  }
+#endif
 
   bScreen *screen = WM_window_get_active_screen(win);
   wmWindowManager *wm = CTX_wm_manager(C);
@@ -99,6 +123,12 @@ void WM_tooltip_clear(bContext *C, wmWindow *win)
 void WM_tooltip_init(bContext *C, wmWindow *win)
 {
   WM_tooltip_timer_clear(C, win);
+#ifdef WITH_APPLE_CROSSPLATFORM
+  if (tooltips_left_out()) {
+    WM_tooltip_clear(C, win); /* -=S=- (An immediate one too: none in Touch.) */
+    return;
+  }
+#endif
   bScreen *screen = WM_window_get_active_screen(win);
   if (screen->tool_tip->region) {
     ui::tooltip_free(C, screen, screen->tool_tip->region);

@@ -10,8 +10,8 @@ From Blender's sources: `FILEBROWSER_HT_header` (`space_filebrowser.py`). The Fi
 region's Directory Path panel, not the header's. The Asset Browser
 (`draw_asset_browser_buttons`): `ASSETBROWSER_MT_editor_menus` (View, Select, Library, Catalog,
 Asset), Import Settings unless the library is the Current File or Essentials, the display
-popover, `params.filter_search`, Filters, and the Asset Details region toggle
-(`screen.region_toggle` for `TOOL_PROPS`)."""
+popover, `params.filter_search`, Filters. Its Asset Details region toggle
+(`screen.region_toggle` for `TOOL_PROPS`) is left out of Touch for 1.05."""
 
 import test_drawer_headers as headers
 import test_drawer_headers_anim as anim
@@ -40,7 +40,7 @@ def test_the_shading_workspaces_file_browser_has_its_header_in_the_bar(b):
 def test_the_asset_browser_in_the_drawer_has_its_header(b):
     """Layout, the drawer made the Asset Browser: its Menus (View, Select, Library, Catalog,
     Asset); Import Settings only for a library that is not the Current File; the search field
-    writes the editor's filter as it is typed; Asset Details shows the editor's region."""
+    writes the editor's filter as it is typed."""
     anim._layout_with(b, "Asset Browser", "ASSETS")
     ids = _ids(b, "Asset Browser")
     for want in ("header:asset_menus", "header:asset_view"):
@@ -63,10 +63,8 @@ def test_the_asset_browser_in_the_drawer_has_its_header(b):
     b.wait_until(lambda: b.py(search) == "cube", timeout=5.0,
                  what="the Asset Browser's filter written as it is typed")
 
-    details = SPACE % "ASSETS" + "result = _s.show_region_tool_props"
-    was = b.py(details)
-    b.tap(anim._in_bar(b, text="Asset Details", cls="SKToggleButton"))
-    b.wait_until(lambda: b.py(details) != was, what="the Asset Browser's Asset Details switched")
+    # (-=S=-, editors, 12-14: Asset Details is left out of Touch for 1.05, `test_asset_catalogs`.)
+    assert not b.find(text="Asset Details", cls="SKToggleButton"), "the bar offers Asset Details"
 
 
 SHEET = SPACE % "SPREADSHEET"

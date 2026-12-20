@@ -218,6 +218,9 @@ static void prefs_section_set(const std::string &section)
 
 static UIWindow *g_window = nil;
 static UIWindow *g_key_before = nil;
+/** -=S=- (editors, 12-15) The sheet itself asked for Blender's Preferences window (a section or
+ * an add-on's own box Touch has no rows for): the next `screen.userpref_show` opens it. */
+static bool g_blender_window_asked = false;
 
 static void sheet_close(const bool animated);
 static void fallback_watch_start();
@@ -228,6 +231,9 @@ static int fallback_windows_hide_nav(bContext *C);
 static void open_in_blender(const std::string &id)
 {
   prefs_section_set(id);
+  /* -=S=- (editors, 12-15) Asked for by the sheet itself: `screen.userpref_show` lets this one
+   * through to Blender's window (#preferences_blender_window_asked). */
+  g_blender_window_asked = true;
   run_operator("SCREEN_OT_userpref_show", wm::OpCallContext::InvokeDefault, id);
   /* Its sections' list hidden before its first draw (the watch keeps it so). */
   door::run(door::Where::window(), [](bContext *C) { fallback_windows_hide_nav(C); });
@@ -847,6 +853,18 @@ bool preferences_sheet_show_current()
     }
   });
   return true;
+}
+
+bool preferences_blender_window_asked()
+{
+  const bool asked = g_blender_window_asked;
+  g_blender_window_asked = false;
+  return asked;
+}
+
+void preferences_blender_window_ask()
+{
+  g_blender_window_asked = true;
 }
 
 bool preferences_sheet_showing()

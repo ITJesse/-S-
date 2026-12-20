@@ -60,6 +60,17 @@ def _quick_menu(b):
     return _rows(b)
 
 
+def _nothing_of_blenders(b, when):
+    """-=S=- (interface, 12-15; B2) Nothing Blender-drawn on screen (decision 40): after a pick in
+    a row's context menu, Blender's own menus under it stayed open and showed."""
+    time.sleep(0.5)
+    left = [(r.get("blocks"), r.get("buttons")) for r in b.blender_drawn() if r.get("popup")]
+    assert not left, "%s, Blender's own menus show: %r" % (when, left)
+    # (The bench's ledger question, asked with no menu open, keeps the controller's next Quick
+    # Menu press from opening it; a touch on the 3D view puts that right. The bench's own.)
+    b.tap(b.view3d_point(0.3, 0.85), settle=0.6)
+
+
 def _remove_if_there(b):
     """Quad Sphere taken out of Quick Favorites again (the test's own clean-up, by the same
     route: its context menu's Remove)."""
@@ -85,6 +96,7 @@ def test_the_squeeze_on_a_hovered_row_adds_it_to_quick_favorites_and_removes_it(
         shown = _rows(b)
         assert not [v for v in b.find(cls="UIButton", text="Done")], "a Blender window opened"
         b.tap(add, settle=0.8)
+        _nothing_of_blenders(b, "after Add to Quick Favorites")
         _close_menus(b)
 
         # The Quick Menu lists it, and "No Quick Favorites Yet" is gone; picked, it adds one.
@@ -100,6 +112,7 @@ def test_the_squeeze_on_a_hovered_row_adds_it_to_quick_favorites_and_removes_it(
         _quick_menu(b)
         _squeeze_on(b, b.one(text="Quad Sphere", cls=ROW))
         b.tap(b.wait_for(text="Remove from Quick Favorites", cls=ROW, timeout=5.0), settle=0.8)
+        _nothing_of_blenders(b, "after Remove from Quick Favorites")
         _close_menus(b)
         assert "Quad Sphere" not in _quick_menu(b), "still a Quick Favorite"
         print("context menu rows:", shown)

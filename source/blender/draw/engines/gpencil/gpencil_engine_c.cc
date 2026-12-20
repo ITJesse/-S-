@@ -14,6 +14,7 @@
 #include "BKE_grease_pencil.hh"
 #include "BKE_material.hh"
 #include "BKE_object.hh"
+#include "BKE_object_types.hh"
 #include "BKE_paint.hh"
 #include "BKE_shader_fx.hh"
 
@@ -21,6 +22,7 @@
 
 #include "BLI_listbase.hh"
 #include "BLI_memblock.hh"
+#include "BLI_sharit_switch.hh"
 #include "BLI_virtual_array.hh"
 
 #include "BLT_translation.hh"
@@ -168,6 +170,13 @@ void Instance::init()
 void Instance::begin_sync()
 {
   this->cfra = int(DEG_get_ctime(draw_ctx->depsgraph));
+  /* -=S=- (`gp_kept_canvas`): this sync's key and the stroke's layer, found while syncing. */
+  this->sharit_kept_key_.clear();
+  this->sharit_kept_layer_ = nullptr;
+  this->sharit_kept_ob_ = nullptr;
+  this->sharit_kept_next_layer_ = false;
+  this->sharit_kept_refusal_ = nullptr;
+  this->sharit_kept_mode_ = 0;
   this->simplify_antialias = GPENCIL_SIMPLIFY_AA(draw_ctx->scene);
   this->use_layer_fb = false;
   this->use_object_fb = false;
@@ -373,10 +382,26 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
   int vfirst = 0;
   int vcount = 0;
 
+  /* -=S=- (`gp_kept_canvas`): every draw of the kept part goes into its key, with what it binds. */
+  bool sharit_kept_record = false;
+  const gpu::UniformBuf *sharit_ubo = nullptr;
+  const gpu::Texture *sharit_tex[2] = {nullptr, nullptr};
+  const gpu::VertBuf *sharit_buf[2] = {nullptr, nullptr};
   const auto drawcall_flush = [&](PassSimple &pass) {
 #if !DISABLE_BATCHING
     if (iter_geom != nullptr) {
       pass.draw(iter_geom, 1, vcount, vfirst, res_handle);
+      if (sharit_kept_record) {
+        Vector<uint64_t> &key = this->sharit_kept_key_;
+        kept_key_add(key, uintptr_t(iter_geom));
+        kept_key_add(key, vfirst);
+        kept_key_add(key, vcount);
+        kept_key_add(key, uintptr_t(sharit_ubo));
+        kept_key_add(key, uintptr_t(sharit_tex[0]));
+        kept_key_add(key, uintptr_t(sharit_tex[1]));
+        kept_key_add(key, uintptr_t(sharit_buf[0]));
+        kept_key_add(key, uintptr_t(sharit_buf[1]));
+      }
     }
 #endif
     iter_geom = nullptr;
@@ -409,6 +434,52 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
    * `gp_stroke_index_offset` puts every stroke's depth where the one batch has it. Every hunk of
    * it in this function has "split" in it. */
   const GreasePencilStrokeSplit *split = DRW_cache_grease_pencil_stroke_split_get(this->scene, ob);
+
+  /* -=S=- (12-11, switch `gp_kept_canvas`, `sharit_gp_kept_canvas.hh`): the stroke drawn in a
+   * pass of its own, so that the rest can be drawn once and kept. */
+  bool sharit_kept = false;
+  if (split && !this->is_render && sharit::switch_on("gp_kept_canvas", false)) {
+    const char *why = nullptr;
+    if (use_stroke_order_3d) {
+      why = "order_3d";
+    }
+    else if (do_multi_frame) {
+      why = "multiframe";
+    }
+    else if (this->sharit_kept_ob_ != nullptr || this->sharit_kept_refusal_ != nullptr) {
+      why = "objects";
+    }
+    if (why) {
+      this->sharit_kept_refusal_ = why;
+    }
+    else {
+      sharit_kept = true;
+      this->sharit_kept_ob_ = tgp_ob;
+      Vector<uint64_t> &key = this->sharit_kept_key_;
+      kept_key_add(key, float4x4(ob->object_to_world()));
+      kept_key_add(key, mat_ofs);
+      for (const MaterialPool *pool = matpool; pool; pool = pool->next) {
+        kept_key_add(key, pool->used_count);
+        kept_key_add_bytes(key, pool->mat_data, int64_t(sizeof(gpMaterial)) * pool->used_count);
+        kept_key_add_bytes(key, pool->tex_fill, int64_t(sizeof(void *)) * pool->used_count);
+        kept_key_add_bytes(key, pool->tex_stroke, int64_t(sizeof(void *)) * pool->used_count);
+      }
+      int kept_builds[3];
+      DRW_cache_grease_pencil_stroke_split_debug(nullptr, kept_builds);
+      kept_key_add(key, kept_builds[1]);
+      kept_key_add(key, uintptr_t(split->kept_geom));
+      kept_key_add(key, uintptr_t(split->kept_position_buf));
+      kept_key_add(key, uintptr_t(split->kept_color_buf));
+      kept_key_add(key, split->drawing_index);
+      kept_key_add(key, split->live);
+      kept_key_add(key, this->cfra);
+      kept_key_add(key, do_onion);
+      kept_key_add(key, this->simplify_fill);
+      kept_key_add(key, float2(draw_ctx->viewport_size_get()));
+    }
+  }
+
+  sharit_kept_record = sharit_kept;
 
   int t_offset = 0;
   /* Note that we loop over all the drawings (including the onion skinned ones) to make sure we
@@ -477,6 +548,16 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
     bool is_layer_used_as_mask = false;
     const bool show_drawing_in_render = use_layer_in_render(
         grease_pencil, layer, *this->view_layer, is_layer_used_as_mask);
+    if (sharit_kept) {
+      Vector<uint64_t> &key = this->sharit_kept_key_;
+      kept_key_add(key, drawing_i);
+      kept_key_add(key, info.layer_index);
+      kept_key_add(key, info.frame_number);
+      kept_key_add(key, info.onion_id);
+      kept_key_add(key, show_drawing_in_render);
+      kept_key_add(key, is_layer_used_as_mask);
+      kept_key_add(key, t_offset);
+    }
     if (!show_drawing_in_render) {
       /* Skip over the entire drawing. */
       t_offset += total_num_triangles;
@@ -488,10 +569,30 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
       drawcall_flush(*last_pass);
     }
 
+    /* -=S=- (`gp_kept_canvas`): the stroke's drawing gets a pass for the stroke when it is the last
+     * drawing (nothing drawn above the stroke) and the stroke its last curve (not on the back). */
+    const bool sharit_stroke_here = sharit_kept && split->drawing_index == drawing_i;
+    if (sharit_stroke_here) {
+      if (drawing_i != drawings.index_range().last()) {
+        this->sharit_kept_refusal_ = "above";
+      }
+      else if (!split->live && split->curve_index != curves.curves_num() - 1) {
+        this->sharit_kept_refusal_ = "on_back";
+      }
+      else {
+        this->sharit_kept_next_layer_ = true;
+      }
+    }
     tLayer *tgp_layer = grease_pencil_layer_cache_add(
         this, ob, layer, info.onion_id, is_layer_used_as_mask, tgp_ob);
+    this->sharit_kept_next_layer_ = false;
     PassSimple &pass = *tgp_layer->geom_ps;
     last_pass = &pass;
+    /* The pass the stroke is drawn in: its own, or the layer's (Blender's). */
+    PassSimple &stroke_pass = tgp_layer->sharit_stroke_ps ? *tgp_layer->sharit_stroke_ps : pass;
+    if (tgp_layer->sharit_stroke_ps) {
+      this->sharit_kept_layer_ = tgp_layer;
+    }
 
     const bool use_lights = this->use_lighting &&
                             ((layer.base.flag & GP_LAYER_TREE_NODE_USE_LIGHTS) != 0) &&
@@ -503,16 +604,33 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
     gpu::UniformBuf *ubo_mat;
     gpencil_material_resources_get(matpool, 0, nullptr, nullptr, &ubo_mat);
 
-    pass.bind_ubo("gp_lights", lights_ubo);
-    pass.bind_ubo("gp_materials", ubo_mat);
-    pass.bind_texture("gp_fill_tx", tex_fill);
-    pass.bind_texture("gp_stroke_tx", tex_stroke);
-    pass.push_constant("gp_material_offset", mat_ofs);
-    /* Since we don't use the sbuffer in GPv3, this is always 0. -=S=-: unless a stroke is being
-     * drawn: the drawings after its own start later in the one batch than in the kept one. */
-    pass.push_constant("gp_stroke_index_offset",
-                       split ? split->index_offset_of_drawing(drawing_i) : 0.0f);
-    pass.push_constant("viewport_size", float2(draw_ctx->viewport_size_get()));
+    PassSimple *const layer_passes[2] = {&pass, &stroke_pass};
+    for (const int pass_i : IndexRange(&stroke_pass == &pass ? 1 : 2)) {
+      PassSimple *layer_pass = layer_passes[pass_i];
+      layer_pass->bind_ubo("gp_lights", lights_ubo);
+      layer_pass->bind_ubo("gp_materials", ubo_mat);
+      layer_pass->bind_texture("gp_fill_tx", tex_fill);
+      layer_pass->bind_texture("gp_stroke_tx", tex_stroke);
+      layer_pass->push_constant("gp_material_offset", mat_ofs);
+      /* Since we don't use the sbuffer in GPv3, this is always 0. -=S=-: unless a stroke is being
+       * drawn: the drawings after its own start later in the one batch than in the kept one. */
+      layer_pass->push_constant("gp_stroke_index_offset",
+                                split ? split->index_offset_of_drawing(drawing_i) : 0.0f);
+      layer_pass->push_constant("viewport_size", float2(draw_ctx->viewport_size_get()));
+    }
+    sharit_ubo = ubo_mat;
+    sharit_tex[0] = tex_fill;
+    sharit_tex[1] = tex_stroke;
+    if (sharit_kept) {
+      Vector<uint64_t> &key = this->sharit_kept_key_;
+      kept_key_add(key, uintptr_t(lights_ubo));
+      kept_key_add(key, use_lights);
+      if (use_lights) {
+        /* The lights shade by the object's plane, which the stroke's bounds move. */
+        kept_key_add(key, float3(tgp_ob->plane_normal));
+      }
+      kept_key_add(key, split ? split->index_offset_of_drawing(drawing_i) : 0.0f);
+    }
 
     const VArray<int> stroke_materials = *attributes.lookup_or_default<int>(
         "material_index", bke::AttrDomain::Curve, 0);
@@ -623,24 +741,35 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
           pass.bind_texture("gp_stroke_tx", new_tex_stroke);
           tex_stroke = new_tex_stroke;
         }
+        sharit_ubo = ubo_mat;
+        sharit_tex[0] = tex_fill;
+        sharit_tex[1] = tex_stroke;
       }
 
       if (curve_i == split_curve) {
         /* -=S=-: the stroke being drawn, from its own batch: its fill's triangles, then its
          * points. */
         drawcall_flush(pass);
-        pass.bind_texture("gp_pos_tx", split->stroke_position_buf);
-        pass.bind_texture("gp_col_tx", split->stroke_color_buf);
-        pass.push_constant("gp_stroke_index_offset", split->index_offset_of_stroke());
+        if (&stroke_pass != &pass) {
+          /* -=S=- (`gp_kept_canvas`): in its own pass, bound as the layer's pass is now. */
+          stroke_pass.bind_ubo("gp_materials", ubo_mat);
+          stroke_pass.bind_texture("gp_fill_tx", tex_fill);
+          stroke_pass.bind_texture("gp_stroke_tx", tex_stroke);
+        }
+        stroke_pass.bind_texture("gp_pos_tx", split->stroke_position_buf);
+        stroke_pass.bind_texture("gp_col_tx", split->stroke_color_buf);
+        stroke_pass.push_constant("gp_stroke_index_offset", split->index_offset_of_stroke());
         const bool show_stroke_fill = show_fill && split->fill_triangles_num > 0;
         const int stroke_first = show_stroke_fill ? 0 : split->fill_triangles_num * 3;
         const int stroke_count = (show_stroke_fill ? split->fill_triangles_num * 3 : 0) +
                                  (show_stroke ? num_vertices_per_curve[curve_i] * 2 * 3 : 0);
         if (stroke_count > 0) {
-          pass.draw(split->stroke_geom, 1, stroke_count, stroke_first, res_handle);
+          stroke_pass.draw(split->stroke_geom, 1, stroke_count, stroke_first, res_handle);
         }
-        /* The curves after it are that much later in the one batch. */
-        pass.push_constant("gp_stroke_index_offset", split->index_offset_after_stroke());
+        if (&stroke_pass == &pass) {
+          /* The curves after it are that much later in the one batch. */
+          pass.push_constant("gp_stroke_index_offset", split->index_offset_after_stroke());
+        }
         return;
       }
 
@@ -655,6 +784,8 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
                                          DRW_cache_grease_pencil_color_buffer_get(this->scene, ob);
         pass.bind_texture("gp_pos_tx", position_tx);
         pass.bind_texture("gp_col_tx", color_tx);
+        sharit_buf[0] = position_tx;
+        sharit_buf[1] = color_tx;
       }
 
       if (show_fill) {
@@ -675,6 +806,50 @@ tObject *Instance::object_sync_do(Object *ob, ResourceHandleRange res_handle)
 
       t_offset += num_vertices_per_curve[curve_i] * 2;
     });
+
+    if (split && split->live_after_drawing(drawing_i)) {
+      /* -=S=- (12-10, `gp_live_stroke`): the stroke being drawn is not in the drawing until the
+       * lift: it follows the drawing's last curve, from its own batch, as the stroke's curve is
+       * drawn above (no fill, no fill guide, never on an onion skin). */
+      const int material_index = std::max(split->live_material_index, 0);
+      const MaterialGPencilStyle *gp_style = BKE_gpencil_material_settings(ob, material_index + 1);
+      const bool hide_material = (gp_style->flag & GP_MATERIAL_HIDE) != 0;
+      if (!hide_material && !split->live_hide_stroke && !(only_lines && !do_onion && is_onion)) {
+        gpu::UniformBuf *new_ubo_mat;
+        gpu::Texture *new_tex_fill = nullptr;
+        gpu::Texture *new_tex_stroke = nullptr;
+        gpencil_material_resources_get(
+            matpool, mat_ofs + material_index, &new_tex_stroke, &new_tex_fill, &new_ubo_mat);
+        drawcall_flush(pass);
+        /* -=S=- (`gp_kept_canvas`): in the stroke's own pass when it has one, bound as the
+         * layer's pass would be. */
+        const bool own_pass = &stroke_pass != &pass;
+        if (new_ubo_mat != ubo_mat || own_pass) {
+          stroke_pass.bind_ubo("gp_materials", new_ubo_mat);
+          ubo_mat = new_ubo_mat;
+        }
+        if (new_tex_fill) {
+          tex_fill = new_tex_fill;
+        }
+        if (new_tex_fill || own_pass) {
+          stroke_pass.bind_texture("gp_fill_tx", tex_fill);
+        }
+        if (new_tex_stroke) {
+          tex_stroke = new_tex_stroke;
+        }
+        if (new_tex_stroke || own_pass) {
+          stroke_pass.bind_texture("gp_stroke_tx", tex_stroke);
+        }
+        stroke_pass.bind_texture("gp_pos_tx", split->stroke_position_buf);
+        stroke_pass.bind_texture("gp_col_tx", split->stroke_color_buf);
+        stroke_pass.push_constant("gp_stroke_index_offset", split->index_offset_of_stroke());
+        stroke_pass.draw(split->stroke_geom,
+                         1,
+                         split->live_index_count(),
+                         split->fill_triangles_num * 3,
+                         res_handle);
+      }
+    }
   }
 
   if (last_pass) {
@@ -692,6 +867,14 @@ void Instance::object_sync(ObjectRef &ob_ref, Manager &manager)
   if (!(DRW_object_visibility_in_active_context(ob) & OB_VISIBLE_SELF)) {
     return;
   }
+
+  /* -=S=- (`gp_kept_canvas`): other objects reach the strokes through the scene's depth (and a
+   * Grease Pencil object's own geometry is its draws' part of the key). */
+  kept_key_add(this->sharit_kept_key_, uintptr_t(ob));
+  kept_key_add(this->sharit_kept_key_, ob->runtime->last_update_transform);
+  kept_key_add(this->sharit_kept_key_, ob->runtime->last_update_shading);
+  kept_key_add(this->sharit_kept_key_,
+               ob->type == OB_GREASE_PENCIL ? uint64_t(0) : ob->runtime->last_update_geometry);
 
   if (ob->data && (ob->type == OB_GREASE_PENCIL) && (ob->dt >= OB_SOLID)) {
     ResourceHandleRange res_handle = manager.unique_handle(ob_ref);
@@ -873,31 +1056,49 @@ void Instance::draw_object(View &view, tObject *ob)
 
   gpu::FrameBuffer *fb_object = (ob->vfx.first) ? this->object_fb : this->gpencil_fb;
 
-  GPU_framebuffer_bind(fb_object);
-  GPU_framebuffer_clear_depth_stencil(fb_object, ob->is_drawmode3d ? 1.0f : 0.0f, 0x00);
-
-  if (ob->vfx.first) {
-    GPU_framebuffer_multi_clear(fb_object, clear_cols);
+  if (this->sharit_kept_mode_ == 2 && ob == this->sharit_kept_ob_) {
+    /* -=S=- (`gp_kept_canvas`): the frame-buffer as everything but the stroke left it, then the
+     * stroke. */
+    this->sharit_kept_.restore(this->color_tx, this->reveal_tx, this->depth_tx);
+    GPU_framebuffer_bind(this->gpencil_fb);
+    manager->submit(*this->sharit_kept_layer_->sharit_stroke_ps, view);
   }
+  else {
+    GPU_framebuffer_bind(fb_object);
+    GPU_framebuffer_clear_depth_stencil(fb_object, ob->is_drawmode3d ? 1.0f : 0.0f, 0x00);
 
-  for (tLayer *layer = ob->layers.first; layer; layer = layer->next) {
-    if (layer->mask_bits) {
-      draw_mask(view, ob, layer);
+    if (ob->vfx.first) {
+      GPU_framebuffer_multi_clear(fb_object, clear_cols);
     }
 
-    if (layer->blend_ps) {
-      GPU_framebuffer_bind(this->layer_fb);
-      GPU_framebuffer_multi_clear(this->layer_fb, clear_cols);
-    }
-    else {
-      GPU_framebuffer_bind(fb_object);
-    }
+    for (tLayer *layer = ob->layers.first; layer; layer = layer->next) {
+      if (layer->mask_bits) {
+        draw_mask(view, ob, layer);
+      }
 
-    manager->submit(*layer->geom_ps, view);
+      if (layer->blend_ps) {
+        GPU_framebuffer_bind(this->layer_fb);
+        GPU_framebuffer_multi_clear(this->layer_fb, clear_cols);
+      }
+      else {
+        GPU_framebuffer_bind(fb_object);
+      }
 
-    if (layer->blend_ps) {
-      GPU_framebuffer_bind(fb_object);
-      manager->submit(*layer->blend_ps);
+      manager->submit(*layer->geom_ps, view);
+
+      if (layer->sharit_stroke_ps) {
+        /* -=S=- (`gp_kept_canvas`): the stroke, after everything else; first kept when asked. */
+        if (this->sharit_kept_mode_ == 1 && layer == this->sharit_kept_layer_) {
+          this->sharit_kept_.capture(
+              this->color_tx, this->reveal_tx, this->depth_tx, this->sharit_kept_key_);
+        }
+        manager->submit(*layer->sharit_stroke_ps, view);
+      }
+
+      if (layer->blend_ps) {
+        GPU_framebuffer_bind(fb_object);
+        manager->submit(*layer->blend_ps);
+      }
     }
   }
 
@@ -919,6 +1120,75 @@ void Instance::draw_object(View &view, tObject *ob)
   }
 
   GPU_debug_group_end();
+}
+
+void Instance::sharit_kept_decide(const std::array<double4, 2> &clear_cols)
+{
+  /* -=S=- (`gp_kept_canvas`, `sharit_gp_kept_canvas.hh`): keep, draw from the kept, or neither. */
+  this->sharit_kept_mode_ = 0;
+  if (this->sharit_kept_refusal_ == nullptr && this->sharit_kept_layer_ != nullptr) {
+    tObject *ob = this->sharit_kept_ob_;
+    const char *why = nullptr;
+    if (this->tobjects.first != ob || ob->next != nullptr || this->tobjects_infront.first) {
+      why = "objects";
+    }
+    else if (ob->vfx.first || this->use_object_fb) {
+      why = "fx";
+    }
+    else if (this->use_mask_fb) {
+      why = "mask";
+    }
+    else if (this->use_layer_fb) {
+      why = "layer_blend";
+    }
+    else if (this->sharit_kept_layer_ != ob->layers.last) {
+      why = "above";
+    }
+    else {
+      const int2 size = int2(draw_ctx->viewport_size_get());
+      const int64_t bytes = KeptCanvas::bytes_for(size,
+                                                  gpu::TextureFormat::SFLOAT_16_16_16_16,
+                                                  this->use_signed_fb ?
+                                                      gpu::TextureFormat::SFLOAT_16_16_16_16 :
+                                                      gpu::TextureFormat::UNORM_10_10_10_2,
+                                                  gpu::TextureFormat::SFLOAT_32_DEPTH_UINT_8);
+      if (bytes > KEPT_CANVAS_MAX_BYTES) {
+        why = "memory";
+      }
+    }
+    if (why) {
+      this->sharit_kept_refusal_ = why;
+    }
+    else {
+      const View &view = View::default_get();
+      Vector<uint64_t> &key = this->sharit_kept_key_;
+      kept_key_add(key, view.viewmat());
+      kept_key_add(key, view.winmat());
+      kept_key_add(key, clear_cols);
+      kept_key_add(key, this->use_signed_fb);
+      if (this->global_light_pool) {
+        kept_key_add(key, this->global_light_pool->light_used);
+        kept_key_add_bytes(key,
+                           this->global_light_pool->light_data,
+                           int64_t(sizeof(gpLight)) * this->global_light_pool->light_used);
+      }
+      this->sharit_kept_mode_ = this->sharit_kept_.holds(this->sharit_kept_key_) ? 2 : 1;
+      kept_note_bytes(KeptCanvas::bytes_for(int2(draw_ctx->viewport_size_get()),
+                                            gpu::TextureFormat::SFLOAT_16_16_16_16,
+                                            gpu::TextureFormat::UNORM_10_10_10_2,
+                                            gpu::TextureFormat::SFLOAT_32_DEPTH_UINT_8));
+    }
+  }
+  if (this->sharit_kept_refusal_) {
+    kept_refuse(this->sharit_kept_refusal_);
+  }
+  if (this->sharit_kept_mode_ == 0) {
+    /* Nothing kept past a frame that does not use it (a stroke's end, a refusal). */
+    this->sharit_kept_.free();
+  }
+  else {
+    kept_count(this->sharit_kept_mode_ == 2 ? "replayed" : "captured");
+  }
 }
 
 void Instance::draw(Manager &manager)
@@ -957,6 +1227,7 @@ void Instance::draw(Manager &manager)
   gpencil_object_cache_sort(this);
 
   if (this->tobjects.first == nullptr) {
+    this->sharit_kept_.free(); /* -=S=- */
     return;
   }
 
@@ -966,7 +1237,9 @@ void Instance::draw(Manager &manager)
 
   this->acquire_resources();
 
-  if (this->tobjects.first) {
+  sharit_kept_decide(clear_cols);
+
+  if (this->tobjects.first && this->sharit_kept_mode_ != 2) {
     GPU_framebuffer_bind(this->gpencil_fb);
     GPU_framebuffer_multi_clear(this->gpencil_fb, clear_cols);
   }

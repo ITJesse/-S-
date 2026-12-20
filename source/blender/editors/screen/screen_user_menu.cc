@@ -30,6 +30,9 @@
 #include "ED_asset_list.hh"
 #include "ED_asset_menu_utils.hh"
 #include "ED_screen.hh"
+#ifdef WITH_APPLE_CROSSPLATFORM
+#  include "ED_sharit_frame.hh"
+#endif
 
 #include "UI_interface_layout.hh"
 #include "UI_resources.hh"
@@ -283,6 +286,13 @@ static void screen_user_menu_draw(const bContext *C, Menu *menu)
       if (umi.type == USER_MENU_TYPE_OPERATOR) {
         bUserMenuItem_Op *umi_op = reinterpret_cast<bUserMenuItem_Op *>(&umi);
         if (wmOperatorType *ot = WM_operatortype_find(umi_op->op_idname, false)) {
+#ifdef WITH_APPLE_CROSSPLATFORM
+          /* -=S=- (editors, 12-15) A favorite kept from Desktop style whose operator is left out
+           * of Touch for 1.05 (ED_sharit_frame.hh): not greyed, not there. */
+          if (ed::sharit::touch_left_out_operator(ot->idname)) {
+            continue;
+          }
+#endif
           if (ui_name) {
             ui_name = CTX_IFACE_(ot->translation_context, ui_name->c_str());
           }

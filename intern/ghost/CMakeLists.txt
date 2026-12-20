@@ -180,12 +180,17 @@ elseif(APPLE AND NOT WITH_GHOST_X11)
         intern/GHOST_WindowIOS.hh
 
         intern/GHOST_SystemIOS.mm
+        intern/GHOST_PencilRecordIOS.mm
         intern/GHOST_SharitFrameIOS.mm
         intern/GHOST_WindowIOS.mm
+        intern/GHOST_PencilIOS.h
+        intern/GHOST_PencilIOS.mm
         intern/GHOST_NativeUIIOS.mm
         intern/GHOST_DropIOS.mm
         intern/GHOST_Switch2ControllerIOS.mm
         intern/GHOST_Switch2ControllerIOS.hh
+        intern/GHOST_LiveInkIOS.mm
+        intern/GHOST_LiveInkIOS.h
 
         intern/GHOST_ContextIOS.mm
         intern/GHOST_ContextIOS.hh
@@ -196,6 +201,7 @@ elseif(APPLE AND NOT WITH_GHOST_X11)
         intern/GHOST_NativeUIIOS.mm
         intern/GHOST_DropIOS.mm
         intern/GHOST_Switch2ControllerIOS.mm
+        intern/GHOST_LiveInkIOS.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc"
       )
     endif()

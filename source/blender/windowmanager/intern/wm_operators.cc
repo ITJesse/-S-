@@ -118,6 +118,7 @@
 
 #ifdef WITH_APPLE_CROSSPLATFORM
 #  include "ED_sharit_dialogs.hh" /* SHARiT (Touch): confirmations as system alerts. */
+#  include "ED_sharit_frame.hh" /* -=S=- (editors, 12-15): New Window left out of Touch. */
 #endif
 
 #ifdef WITH_XR_OPENXR
@@ -2482,6 +2483,30 @@ static bool wm_operator_winactive_not_full(bContext *C)
   return true;
 }
 
+/* -=S=- (editors, 12-15) New Window and New Main Window: left out of Touch for 1.05
+ * (ED_sharit_frame.hh); Desktop style as before. */
+static bool wm_window_new_poll(bContext *C)
+{
+#ifdef WITH_APPLE_CROSSPLATFORM
+  if (ed::sharit::touch_left_out_now()) {
+    CTX_wm_operator_poll_msg_set(C, ed::sharit::touch_left_out_message);
+    return false;
+  }
+#endif
+  return wm_operator_winactive_not_full(C);
+}
+
+static bool wm_window_new_main_poll(bContext *C)
+{
+#ifdef WITH_APPLE_CROSSPLATFORM
+  if (ed::sharit::touch_left_out_now()) {
+    CTX_wm_operator_poll_msg_set(C, ed::sharit::touch_left_out_message);
+    return false;
+  }
+#endif
+  return wm_operator_winactive_normal(C);
+}
+
 /* Included for script-access. */
 static void WM_OT_window_close(wmOperatorType *ot)
 {
@@ -2500,7 +2525,7 @@ static void WM_OT_window_new(wmOperatorType *ot)
   ot->description = "Create a new window";
 
   ot->exec = wm_window_new_exec;
-  ot->poll = wm_operator_winactive_not_full;
+  ot->poll = wm_window_new_poll;
 }
 
 static void WM_OT_window_new_main(wmOperatorType *ot)
@@ -2510,7 +2535,7 @@ static void WM_OT_window_new_main(wmOperatorType *ot)
   ot->description = "Create a new main window with its own workspace and scene selection";
 
   ot->exec = wm_window_new_main_exec;
-  ot->poll = wm_operator_winactive_normal;
+  ot->poll = wm_window_new_main_poll;
 }
 
 static void WM_OT_window_fullscreen_toggle(wmOperatorType *ot)

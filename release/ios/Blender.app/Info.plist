@@ -80,6 +80,8 @@
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Used to connect Nintendo Switch 2 controllers, so you can navigate the 3D Viewport with them.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Lets you save your renders to your photo library.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSUserActivityTypes</key>

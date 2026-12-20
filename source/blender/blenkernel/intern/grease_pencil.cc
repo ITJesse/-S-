@@ -25,6 +25,7 @@
 #include "BKE_geometry_set.hh"
 #include "BKE_grease_pencil.h"
 #include "BKE_grease_pencil.hh"
+#include "BKE_sharit_gp_live_stroke.hh" /* -=S=- */
 #include "BKE_grease_pencil_fills.hh"
 #include "BKE_idtype.hh"
 #include "BKE_lib_id.hh"
@@ -35,6 +36,7 @@
 #include "BKE_object.hh"
 #include "BKE_object_types.hh"
 #include "BKE_paint.hh"
+#include "BKE_sharit_gp_timing.hh" /* -=S=-: the gp scoreboard. */
 
 #include "BLI_array_utils.hh"
 #include "BLI_bounds.hh"
@@ -2792,6 +2794,7 @@ void BKE_grease_pencil_eval_geometry(Depsgraph *depsgraph, GreasePencil *grease_
 
 void BKE_object_eval_grease_pencil(Depsgraph *depsgraph, Scene *scene, Object *object)
 {
+  SHARIT_GP_TIME("depsgraph.object_eval_grease_pencil"); /* -=S=- */
   using namespace blender::bke;
   /* Free any evaluated data and restore original data. */
   BKE_object_free_derived_caches(object);
@@ -3971,6 +3974,30 @@ bke::greasepencil::Drawing *GreasePencil::get_eval_drawing(const bke::greasepenc
   return this->get_drawing_at(layer, this->runtime->eval_frame);
 }
 
+/**
+ * -=S=- (`gp_live_stroke`): the stroke growing in its own geometry, if it goes into \a drawing of
+ * layer \a layer_i of \a grease_pencil (the original data, or its evaluated copy: that drawing
+ * then has the original's arrays, as no modifier or layer adjustment is used with it).
+ */
+static const blender::bke::CurvesGeometry *sharit_live_stroke_of(
+    const GreasePencil &grease_pencil,
+    const int layer_i,
+    const blender::bke::greasepencil::Drawing &drawing)
+{
+  const GreasePencil *orig = grease_pencil.id.orig_id ?
+                                 reinterpret_cast<const GreasePencil *>(grease_pencil.id.orig_id) :
+                                 &grease_pencil;
+  if (orig->runtime == nullptr || orig->runtime->sharit_live_stroke == nullptr ||
+      orig->runtime->sharit_live_layer_index != layer_i ||
+      orig->runtime->drawing_stroke_drawing == nullptr ||
+      drawing.strokes().offsets().data() !=
+          orig->runtime->drawing_stroke_drawing->strokes().offsets().data())
+  {
+    return nullptr;
+  }
+  return orig->runtime->sharit_live_stroke;
+}
+
 std::optional<Bounds<float3>> GreasePencil::bounds_min_max(const int frame,
                                                            const bool use_radius) const
 {
@@ -3987,6 +4014,18 @@ std::optional<Bounds<float3>> GreasePencil::bounds_min_max(const int frame,
       continue;
     }
     const bke::CurvesGeometry &curves = drawing->strokes();
+    if (const bke::CurvesGeometry *live = sharit_live_stroke_of(*this, layer_i, *drawing)) {
+      /* -=S=- (`gp_live_stroke`, only on layers without a transform, on poly curves): the
+       * drawing's bounds with the stroke's merged, as Blender's would be with the stroke in the
+       * drawing (minima and maxima are exact). */
+      BLI_assert(layer_to_object == float4x4::identity());
+      if (!curves.is_empty()) {
+        bounds = bounds::merge(bounds, curves.bounds_min_max(use_radius));
+      }
+      bounds = bounds::merge(
+          bounds, bke::greasepencil::sharit_live::live_stroke_bounds(*live, use_radius, nullptr));
+      continue;
+    }
     if (curves.is_empty()) {
       continue;
     }
@@ -4935,6 +4974,18 @@ static void write_drawing_array(GreasePencil &grease_pencil,
       case GP_DRAWING: {
         GreasePencilDrawing &drawing_copy = scope.construct<GreasePencilDrawing>();
         drawing_copy = *reinterpret_cast<GreasePencilDrawing *>(drawing_base);
+        /* -=S=- (`gp_live_stroke`): saved while a stroke grows in a geometry of its own, the drawing
+         * it goes into is written with it, as Blender's draw tool has it in the drawing. */
+        if (grease_pencil.runtime && grease_pencil.runtime->sharit_live_stroke &&
+            grease_pencil.runtime->drawing_stroke_drawing ==
+                &reinterpret_cast<GreasePencilDrawing *>(drawing_base)->wrap())
+        {
+          bke::CurvesGeometry &merged = scope.construct<bke::CurvesGeometry>(
+              reinterpret_cast<GreasePencilDrawing *>(drawing_base)->wrap().strokes());
+          bke::greasepencil::sharit_live::live_stroke_merge(
+              merged, *grease_pencil.runtime->sharit_live_stroke);
+          drawing_copy.geometry = static_cast<const blender::CurvesGeometry &>(merged);
+        }
         bke::CurvesGeometry &curves = drawing_copy.geometry.wrap();
 
         bke::CurvesGeometry::BlendWriteData write_data(writer, scope);

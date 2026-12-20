@@ -670,6 +670,12 @@ static std::optional<std::string> rna_UnifiedPaintSettings_path(const PointerRNA
   {
     return "tool_settings.curves_sculpt.unified_paint_settings";
   }
+  /* -=S=- (interface, 12-12) Texture Paint's own settings (`ImagePaintSettings.paint`, kept in the
+   * tool settings, not a pointer): their path was missing, so the Image Editor's Brush Settings
+   * color had none (SHARiT's layout reader, copy data path, drivers). */
+  if (rna_UnifiedPaintSettings_address_get(&tool_settings->imapaint.paint) == ptr->data) {
+    return "tool_settings.image_paint.unified_paint_settings";
+  }
   return std::nullopt;
 }
 

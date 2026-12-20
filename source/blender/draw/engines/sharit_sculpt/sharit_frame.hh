@@ -44,6 +44,13 @@ const char *engine_refusal_for_view(const Depsgraph *depsgraph,
                                     const View3D *v3d,
                                     const RegionView3D *rv3d,
                                     bool compositor);
+
+/**
+ * -=S=- (12-09): asks for the sculpt renderer's shaders so they compile on Blender's shader
+ * threads before the first Sculpt Mode frame needs them (its first frame after an install waited
+ * about a tenth of a second for them). Main thread, the GPU module up; safe to call again.
+ */
+void shaders_compile_ahead();
 }  // namespace draw::sharit_sculpt
 
 namespace draw::sharit_frame {

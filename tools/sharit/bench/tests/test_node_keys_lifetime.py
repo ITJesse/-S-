@@ -7,7 +7,7 @@ and the editor showing it: undo, and a file load. The tree is a material's own (
 tree, in no list of Blender's data: its key names the material and the path through it).
 
 A person's steps, in the Shading workspace with its drawer open (the Shader Editor in it):
-a tap on Principled BSDF selects it, a tap on its rows opens the inspector beside it (Blender's
+a tap on Principled BSDF selects it, a tap on its output row opens the inspector beside it (Blender's
 sidebar for the node, `sharit_node_inspector.mm`), a value typed there sets the socket's value
 (Blender's `default_value`), Undo takes it back. (Undo with the inspector open is the keyboard's
 Command-Z, `ed.undo` in `km_screen`: the popover covers the Undo button, as any popover on iOS;
@@ -47,14 +47,16 @@ def _shading(b):
 
 
 def _open_inspector(b):
-    """A tap on the node selects it; a tap on its Roughness row opens the inspector beside it."""
+    """A tap on the node selects it; a tap on its BSDF output row (a socket's label: no control
+    there) opens the inspector beside it. (Since 12-10 a tap on a value's field on the node opens
+    that field alone, `test_node_row_tap.py`.)"""
     items = b.canvas_items("NODE_EDITOR")
     node = [i for i in items if i["label"] == "Node Principled BSDF"][0]
     b.tap(node["center"])
     time.sleep(0.6)
     row = [i for i in b.canvas_items("NODE_EDITOR")
-           if i["label"] == "Roughness, input of Principled BSDF"][0]
-    # The row's middle, on the node's body (the socket itself is at the row's left end).
+           if i["label"] == "BSDF, output of Principled BSDF"][0]
+    # The row's middle, on the node's body (the socket itself is at the row's right end).
     b.tap((node["center"][0], row["center"][1]))
     return b.wait_at_rest(text="Roughness", cls="SKNumberField")
 

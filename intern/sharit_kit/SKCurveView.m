@@ -13,6 +13,7 @@
 #import "SKCurveView.h"
 #import "SKDrawnCommon.h"
 #import "SKItems.h"
+#import "SKMisc.h"
 
 #if !__has_feature(objc_arc)
 #  error "sharit_kit must be compiled with -fobjc-arc"
@@ -862,7 +863,7 @@ typedef NS_ENUM(NSInteger, SKCurveDragKind) {
   SKCurveDragEmpty,
 };
 
-@interface SKCurveView () <UIGestureRecognizerDelegate>
+@interface SKCurveView () <UIGestureRecognizerDelegate, SKTouchClaiming>
 @end
 
 @implementation SKCurveView {
@@ -1501,6 +1502,22 @@ typedef NS_ENUM(NSInteger, SKCurveDragKind) {
   change();
   [self sendActionsForControlEvents:UIControlEventValueChanged];
   [self sendActionsForControlEvents:UIControlEventEditingDidEnd];
+}
+
+/* -=S=- (sculpt, 12-15) #SKTouchClaiming: a touch that begins on a point or a handle is the
+ * curve's, so the scroll view around it (a panel, a popover) neither scrolls for it nor cancels
+ * it once the finger moves; without this a point was selected by the touch and never moved. The
+ * reach is the one the hit test below uses, so what selects a point also claims it. A touch on
+ * the empty part of the square is not claimed: a drag there scrolls the container as before. */
+- (BOOL)sk_claimsTouchesFromScrollView
+{
+  return YES;
+}
+
+- (BOOL)sk_claimsTouchAtPoint:(CGPoint)point
+{
+  int which = 0;
+  return [self handleAt:point which:&which] >= 0 || [self pointIndexAt:point] >= 0;
 }
 
 - (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event

@@ -20,6 +20,31 @@
   UIContextMenuInteraction *_menu_interaction;
   UIToolTipInteraction *_tooltip_interaction;
   BOOL _has_touch;
+  /** The accessibility label set on the control (#accessibilityLabel). */
+  NSString *_set_label;
+}
+
+/* -=S=- (interface, 12-11) The label set on the control, and for a kit control that names itself
+ * (its own `accessibilityLabel`, asking here first: a button's title, a field's label) nothing
+ * else. UIKit's own answer is not passed on to those: with accessibility switched on, UIKit makes
+ * a label from the subviews, the icon's image name first ("WORKSPACE, Layout" for the workspace
+ * button, "ADD, Add Modifier"), which VoiceOver would say in place of the title, and which hid
+ * those buttons from every test that finds them by their text (run 62, on every bench copy from
+ * 17:18). A control that doesn't name itself keeps UIKit's answer. */
+- (void)setAccessibilityLabel:(NSString *)accessibilityLabel
+{
+  _set_label = [accessibilityLabel copy];
+  [super setAccessibilityLabel:accessibilityLabel];
+}
+
+- (NSString *)accessibilityLabel
+{
+  if (_set_label.length) {
+    return _set_label;
+  }
+  const BOOL names_itself = [self methodForSelector:@selector(accessibilityLabel)] !=
+                            [SKControl instanceMethodForSelector:@selector(accessibilityLabel)];
+  return names_itself ? nil : [super accessibilityLabel];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame

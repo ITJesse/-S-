@@ -36,6 +36,7 @@
 #include "draw_cache.hh"
 #include "draw_cache_impl.hh"
 #include "sharit_grease_pencil_stroke.hh" /* -=S=-: the stroke being drawn. */
+#include "BKE_sharit_gp_timing.hh" /* -=S=-: the gp scoreboard. */
 
 #include "../engines/gpencil/gpencil_defines.hh"
 #include "../engines/gpencil/gpencil_shader_shared.hh"
@@ -58,6 +59,9 @@ struct GreasePencilBatchCache {
   gpu::IndexBuf *ibo;
   /** Batches */
   gpu::Batch *geom_batch;
+  /** -=S=- (`gp_reuse_build`): the original data's record of #geom_batch's build, which takes
+   * #geom_batch and its buffers over when this cache lets go of them. */
+  void *sharit_whole_link;
   gpu::Batch *lines_batch;
   gpu::Batch *edit_points;
   gpu::Batch *edit_lines;
@@ -184,6 +188,14 @@ static void grease_pencil_batch_cache_clear(GreasePencil &grease_pencil)
     return;
   }
 
+  /* -=S=-: the next stroke's kept buffers (`sharit_grease_pencil_stroke.hh`). */
+  if (grease_pencil_stroke_cache_whole_release(cache->sharit_whole_link)) {
+    cache->geom_batch = nullptr;
+    cache->vbo = nullptr;
+    cache->vbo_col = nullptr;
+    cache->ibo = nullptr;
+  }
+  cache->sharit_whole_link = nullptr;
   GPU_BATCH_DISCARD_SAFE(cache->geom_batch);
   GPU_VERTBUF_DISCARD_SAFE(cache->vbo);
   GPU_VERTBUF_DISCARD_SAFE(cache->vbo_col);
@@ -1846,6 +1858,7 @@ static void grease_pencil_geom_batch_ensure(Object &object,
   const Vector<ed::greasepencil::DrawingInfo> drawings =
       ed::greasepencil::retrieve_visible_drawings(scene, grease_pencil, true);
 
+  SHARIT_GP_TIME("drawcache.whole"); /* -=S=- */
   GreasePencilGeomBuffers buffers;
   grease_pencil_geom_buffers_build(object, grease_pencil, drawings, buffers);
   cache->vbo = buffers.vbo;
@@ -1853,6 +1866,8 @@ static void grease_pencil_geom_batch_ensure(Object &object,
   cache->ibo = buffers.ibo;
   cache->geom_batch = buffers.batch;
   grease_pencil_stroke_cache_count_whole_build();
+  grease_pencil_stroke_cache_whole_built(
+      object, grease_pencil, drawings, buffers, &cache->sharit_whole_link); /* -=S=- */
 
   cache->is_dirty = false;
 }

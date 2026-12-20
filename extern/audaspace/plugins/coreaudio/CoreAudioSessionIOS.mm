@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 
 bool AUD_coreaudio_ios_session_setup(double rate, int buffersize)
 {
@@ -154,6 +155,26 @@ bool AUD_coreaudio_ios_session_is_active()
 		active = session_active;
 	});
 	return active;
+}
+
+bool AUD_coreaudio_ios_session_output(char* name, int name_size, double* rate, double* io_seconds, int* channels)
+{
+	@autoreleasepool
+	{
+		AVAudioSession* session = [AVAudioSession sharedInstance];
+		NSMutableArray<NSString*>* names = [NSMutableArray array];
+		for(AVAudioSessionPortDescription* port in session.currentRoute.outputs)
+			[names addObject:port.portName];
+		if(name && name_size > 0)
+			strlcpy(name, [[names componentsJoinedByString:@", "] UTF8String], size_t(name_size));
+		if(rate)
+			*rate = session.sampleRate;
+		if(io_seconds)
+			*io_seconds = session.IOBufferDuration;
+		if(channels)
+			*channels = int(session.outputNumberOfChannels);
+		return names.count > 0;
+	}
 }
 
 #ifndef WITH_SHARIT_IPAD

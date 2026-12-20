@@ -1,0 +1,870 @@
+{
+ "brush_items": [
+  [
+   "grease_pencil.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   false,
+   false,
+   false
+  ],
+  [
+   "grease_pencil.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   false,
+   false,
+   false
+  ],
+  [
+   "grease_pencil.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   false,
+   true,
+   false
+  ],
+  [
+   "grease_pencil.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   true,
+   false,
+   false
+  ],
+  [
+   "grease_pencil.brush_stroke",
+   "ERASER",
+   "PRESS",
+   false,
+   false,
+   false
+  ],
+  [
+   "brush.scale_size",
+   "LEFT_BRACKET",
+   "PRESS",
+   false,
+   false,
+   false
+  ],
+  [
+   "brush.scale_size",
+   "RIGHT_BRACKET",
+   "PRESS",
+   false,
+   false,
+   false
+  ],
+  [
+   "grease_pencil.fill",
+   "LEFTMOUSE",
+   "PRESS",
+   false,
+   false,
+   false
+  ],
+  [
+   "grease_pencil.fill",
+   "LEFTMOUSE",
+   "PRESS",
+   false,
+   false,
+   false
+  ],
+  [
+   "grease_pencil.fill",
+   "LEFTMOUSE",
+   "PRESS",
+   false,
+   true,
+   false
+  ],
+  [
+   "grease_pencil.brush_stroke",
+   "LEFTMOUSE",
+   "PRESS",
+   false,
+   false,
+   true
+  ]
+ ],
+ "mode": "PAINT_GREASE_PENCIL",
+ "tools": [
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select",
+   "items": [
+    [
+     "view3d.select",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select",
+     "LEFTMOUSE",
+     "CLICK",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Tweak",
+   "label": "Tweak"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select_lasso",
+   "items": [
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     true,
+     false,
+     false
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     true,
+     false
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     true,
+     false,
+     false
+    ],
+    [
+     "view3d.select_lasso",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     true,
+     true,
+     false
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Select Lasso",
+   "label": "Select Lasso"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select_box",
+   "items": [
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     true,
+     false,
+     false
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     true,
+     false
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     true,
+     false,
+     false
+    ],
+    [
+     "view3d.select_box",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     true,
+     true,
+     false
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Select Box",
+   "label": "Select Box"
+  },
+  {
+   "brush": false,
+   "group": 1,
+   "id": "builtin.select_circle",
+   "items": [
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "view3d.select_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     true,
+     false
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.face_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     true
+    ],
+    [
+     "paint.vert_select_loop",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Select Circle",
+   "label": "Select Circle"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.cursor",
+   "items": [
+    [
+     "view3d.cursor3d",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "transform.translate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     false,
+     false
+    ]
+   ],
+   "keymap": "3D View Tool: Cursor",
+   "label": "Cursor"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin.brush",
+   "items": [],
+   "keymap": null,
+   "label": "Brush"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.Erase",
+   "items": [],
+   "keymap": null,
+   "label": "Erase"
+  },
+  {
+   "brush": true,
+   "group": 0,
+   "id": "builtin_brush.Fill",
+   "items": [],
+   "keymap": null,
+   "label": "Fill"
+  },
+  {
+   "brush": true,
+   "group": 2,
+   "id": "builtin.box",
+   "items": [
+    [
+     "grease_pencil.primitive_box",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_box",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_box",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Box",
+   "label": "Box"
+  },
+  {
+   "brush": true,
+   "group": 2,
+   "id": "builtin.circle",
+   "items": [
+    [
+     "grease_pencil.primitive_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_circle",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Circle",
+   "label": "Circle"
+  },
+  {
+   "brush": true,
+   "group": 2,
+   "id": "builtin.line",
+   "items": [
+    [
+     "grease_pencil.primitive_line",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_line",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_line",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Line",
+   "label": "Line"
+  },
+  {
+   "brush": true,
+   "group": 2,
+   "id": "builtin.polyline",
+   "items": [
+    [
+     "grease_pencil.primitive_polyline",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_polyline",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Polyline",
+   "label": "Polyline"
+  },
+  {
+   "brush": true,
+   "group": 2,
+   "id": "builtin.arc",
+   "items": [
+    [
+     "grease_pencil.primitive_arc",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_arc",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "grease_pencil.primitive_arc",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     true
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Arc",
+   "label": "Arc"
+  },
+  {
+   "brush": true,
+   "group": 2,
+   "id": "builtin.curve",
+   "items": [
+    [
+     "grease_pencil.primitive_curve",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Curve",
+   "label": "Curve"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.trim",
+   "items": [
+    [
+     "grease_pencil.stroke_trim",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Trim",
+   "label": "Trim"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.carver",
+   "items": [
+    [
+     "grease_pencil.stroke_carver",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Carver",
+   "label": "Carver"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.eyedropper",
+   "items": [
+    [
+     "ui.eyedropper_grease_pencil_color",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "ui.eyedropper_grease_pencil_color",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "ui.eyedropper_grease_pencil_color",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     false,
+     false
+    ],
+    [
+     "ui.eyedropper_grease_pencil_color",
+     "LEFTMOUSE",
+     "PRESS",
+     false,
+     true,
+     false
+    ],
+    [
+     "ui.eyedropper_grease_pencil_color",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     false,
+     false
+    ],
+    [
+     "ui.eyedropper_grease_pencil_color",
+     "LEFTMOUSE",
+     "PRESS",
+     true,
+     true,
+     false
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Eyedropper",
+   "label": "Eyedropper"
+  },
+  {
+   "brush": false,
+   "group": 0,
+   "id": "builtin.interpolate",
+   "items": [
+    [
+     "grease_pencil.interpolate",
+     "LEFTMOUSE",
+     "CLICK_DRAG",
+     false,
+     false,
+     false
+    ]
+   ],
+   "keymap": "3D View Tool: Paint Grease Pencil, Interpolate",
+   "label": "Interpolate"
+  }
+ ]
+}

@@ -31,6 +31,7 @@
 
 #include "MEM_guardedalloc.h"
 
+#include "BKE_anim_data.hh"
 #include "BKE_animsys.hh"
 #include "BKE_context.hh"
 
@@ -39,6 +40,7 @@
 #include "BKE_global.hh"
 #include "BKE_layer.hh"
 #include "BKE_lib_id.hh"
+#include "BKE_library.hh" /* -=S=- (interface, 12-12) ID_IS_EDITABLE: an asset library's tag. */
 #include "BKE_main.hh"
 #include "BKE_modifier.hh"
 #include "BKE_nla.hh"
@@ -110,6 +112,25 @@ Roots roots_from_context(bContext *C)
   }
   /* (Blender's screen context member: the active object's posed armature in Weight Paint.) */
   roots.pose_object = CTX_data_pointer_get_type(C, "pose_object", RNA_Object);
+  /* -=S=- (editors, 12-11) Blender's `context.active_action` (the Dope Sheet sidebar's panels),
+   * asked for only in the editors that have it: it reads their channels. */
+  if (const ScrArea *area = CTX_wm_area(C); area && ELEM(area->spacetype, SPACE_ACTION, SPACE_GRAPH)) {
+    roots.active_action = CTX_data_pointer_get_type(C, "active_action", RNA_Action);
+  }
+  /* -=S=- (interface, 12-14) The sidebars' data with no path from a data-block. */
+  if (const ScrArea *area = CTX_wm_area(C); area && area->spacetype == SPACE_NODE) {
+    roots.active_node = CTX_data_pointer_get_type(C, "active_node", RNA_Node);
+  }
+  else if (area && area->spacetype == SPACE_GRAPH) {
+    roots.active_fcurve = CTX_data_pointer_get_type(C, "active_editable_fcurve", RNA_FCurve);
+    if (const FCurve *fcu = static_cast<const FCurve *>(roots.active_fcurve.data)) {
+      const int index = BKE_fcurve_active_keyframe_index(fcu);
+      if (index != FCURVE_ACTIVE_KEYFRAME_NONE && fcu->bezt != nullptr) {
+        roots.active_keyframe = RNA_pointer_create_discrete(
+            roots.active_fcurve.owner_id, RNA_Keyframe, &fcu->bezt[index]);
+      }
+    }
+  }
   if (wmWindow *win = CTX_wm_window(C)) {
     roots.window = RNA_pointer_create_discrete(
         reinterpret_cast<ID *>(CTX_wm_manager(C)), RNA_Window, win);
@@ -157,12 +178,19 @@ Roots roots_from_context(bContext *C)
     roots.space = RNA_pointer_create_discrete(
         reinterpret_cast<ID *>(CTX_wm_screen(C)), RNA_Space, space);
   }
-  /* The 3D view's tool for the mode (the Tool tab's, as `ToolSelectPanelHelper` finds it). */
+  /* The 3D view's tool for the mode (the Tool tab's, as `ToolSelectPanelHelper` finds it). -=S=-
+   * (interface, 12-11) In an editor with tools of its own (Image, Node, Video Sequencer: a
+   * sidebar's Active Tool panel read there), that editor's tool, as Blender's panel finds it. */
   if (WorkSpace *workspace = CTX_wm_workspace(C)) {
     if (Main *bmain = CTX_data_main(C); bmain && scene && view_layer) {
       bToolKey tkey;
-      tkey.space_type = SPACE_VIEW3D;
-      tkey.mode = WM_toolsystem_mode_from_spacetype(*bmain, scene, view_layer, nullptr, SPACE_VIEW3D);
+      ScrArea *area = CTX_wm_area(C);
+      if (!(area && area->spacetype != SPACE_VIEW3D &&
+            WM_toolsystem_key_from_context(*bmain, scene, view_layer, area, &tkey)))
+      {
+        tkey.space_type = SPACE_VIEW3D;
+        tkey.mode = WM_toolsystem_mode_from_spacetype(*bmain, scene, view_layer, nullptr, SPACE_VIEW3D);
+      }
       if (bToolRef *tref = WM_toolsystem_ref_find(workspace, &tkey)) {
         roots.tool_ref = tref;
         roots.tool_idname = tref->idname;
@@ -205,6 +233,18 @@ static const PointerRNA *root_pointer(const Roots &roots, StringRef name)
   }
   if (name == "pose_object") {
     return &roots.pose_object;
+  }
+  if (name == "active_action") { /* -=S=- (editors, 12-11) */
+    return &roots.active_action;
+  }
+  if (name == "active_node") { /* -=S=- (interface, 12-14) */
+    return &roots.active_node;
+  }
+  if (name == "active_fcurve") {
+    return &roots.active_fcurve;
+  }
+  if (name == "active_keyframe") {
+    return &roots.active_keyframe;
   }
   if (name == "window") {
     return &roots.window;
@@ -288,6 +328,9 @@ static bool split_root(StringRef path, StringRef &r_root, StringRef &r_rest)
   r_rest = (dot == StringRef::not_found) ? StringRef() : path.substr(dot + 1);
   return r_root == "object" || r_root == "scene" || r_root == "view_layer" || r_root == "space" ||
          r_root == "pose_bone" || r_root == "workspace" || r_root == "preferences" || r_root == "pose_object" ||
+         r_root == "active_action" /* -=S=- (editors, 12-11) */ ||
+         r_root == "active_node" || r_root == "active_fcurve" ||
+         r_root == "active_keyframe" /* -=S=- (interface, 12-14) */ ||
          r_root == "window" || r_root == "window_manager" || r_root == "main_space" ||
          r_root == "bone" || r_root == "edit_bone" ||
          r_root == "armature" || r_root == "collection" || r_root == "texture" ||
@@ -449,8 +492,19 @@ bool binding_rebind(Binding &b, keys::IdCache &ids)
 
 std::string id_data_ref(const ID *id)
 {
-  if (id == nullptr || id->lib != nullptr || (id->flag & ID_FLAG_EMBEDDED_DATA)) {
+  if (id == nullptr || (id->flag & ID_FLAG_EMBEDDED_DATA)) {
     return "";
+  }
+  if (id->lib != nullptr) {
+    /* -=S=- (interface, 12-12) A linked data-block Blender lets the user edit (an asset brush
+     * from Essentials or a user library: `ID_IS_EDITABLE`, `LIBRARY_ASSET_EDITABLE`), by its
+     * library's name too: "idlib:<ID code>:<library name>/<name>". Other linked data stays
+     * unnamed (read-only in Blender: not a row). */
+    if (!ID_IS_EDITABLE(id)) {
+      return "";
+    }
+    return "idlib:" + std::string(id->name, 2) + ":" + std::string(id->lib->id.name + 2) + "/" +
+           std::string(id->name + 2);
   }
   return "id:" + std::string(id->name, 2) + ":" + std::string(id->name + 2);
 }
@@ -464,6 +518,23 @@ PointerRNA resolve_data(const Roots &roots, StringRef data_path)
    * name (Blender's `BKE_libblock_find_name`): the data an add-on's dialog or panel shows, read
    * by SHARiT (`sharit_layout_reader.cc`, `sharit_popups.mm`). No Python: a set made at run time
    * may name data this way, where `py:` is only for SHARiT's built-in sets. */
+  if (data_path.startswith("idlib:")) {
+    /* -=S=- (interface, 12-12) An editable linked data-block (`id_data_ref`): by its type, its
+     * library's name and its own (`BKE_libblock_find_name_and_library`). */
+    const StringRef rest = data_path.substr(6);
+    const int64_t slash = rest.find('/');
+    if (rest.size() < 4 || rest[2] != ':' || slash == StringRef::not_found || slash < 4) {
+      return {};
+    }
+    short code = 0;
+    memcpy(&code, rest.data(), sizeof(code));
+    Main *bmain = roots.C ? CTX_data_main(roots.C) : G_MAIN;
+    const std::string lib_name(rest.substr(3, slash - 3));
+    ID *id = bmain ? BKE_libblock_find_name_and_library(
+                         bmain, code, std::string(rest.substr(slash + 1)).c_str(), lib_name.c_str()) :
+                     nullptr;
+    return id && ID_IS_EDITABLE(id) ? RNA_id_pointer_create(id) : PointerRNA();
+  }
   if (data_path.startswith("id:")) {
     const StringRef rest = data_path.substr(3);
     if (rest.size() < 4 || rest[2] != ':') {
@@ -657,6 +728,20 @@ Binding resolve_property(const Roots &roots, const PointerRNA &data, StringRef p
   if (split_root(path, root, rest) && !own_property(data, path)) {
     base = root_pointer(roots, root);
     sub = std::string(rest);
+    /* -=S=- (interface, 12-16) A root's name that is also a property of the data itself (a
+     * brush's `texture_slot.texture`; "texture_slot" is a root too, the context's): with no such
+     * root here, or none that leads to the setting, the path is the data's own. The brush
+     * texture's picker of the Image Editor's Brush Settings was never built for it. */
+    PointerRNA probe_ptr;
+    PropertyRNA *probe_prop = nullptr;
+    const std::string first(root);
+    if ((base == nullptr || base->data == nullptr ||
+         !RNA_path_resolve_property(base, sub.c_str(), &probe_ptr, &probe_prop)) &&
+        data.data && RNA_struct_find_property(const_cast<PointerRNA *>(&data), first.c_str()))
+    {
+      base = &data;
+      sub = std::string(path);
+    }
   }
   if (base == nullptr || base->data == nullptr || sub.empty()) {
     return binding;
@@ -667,12 +752,80 @@ Binding resolve_property(const Roots &roots, const PointerRNA &data, StringRef p
   if (!RNA_path_resolve_property_full(base, sub.c_str(), &r_ptr, &r_prop, &r_index) ||
       r_prop == nullptr)
   {
+    /* -=S=- (interface, 12-15) `animation_data.action` of a data-block with no animation data
+     * yet: Blender's `template_action` way, a typed pointer with no data (the setting's get and
+     * set need only the data-block and make the animation data when an Action is set). */
+    static const std::string tail = "animation_data.action";
+    if (sub.size() < tail.size() || sub.compare(sub.size() - tail.size(), tail.size(), tail) != 0)
+    {
+      return binding;
+    }
+    PointerRNA holder = *base;
+    if (sub.size() > tail.size()) {
+      const std::string before = sub.substr(0, sub.size() - tail.size() - 1);
+      PointerRNA at;
+      PropertyRNA *at_prop = nullptr;
+      if (sub[sub.size() - tail.size() - 1] != '.' ||
+          !RNA_path_resolve(base, before.c_str(), &at, &at_prop))
+      {
+        return binding;
+      }
+      holder = (at_prop && RNA_property_type(at_prop) == PROP_POINTER) ?
+                   RNA_property_pointer_get(&at, at_prop) :
+                   at;
+    }
+    ID *id = holder.owner_id;
+    if (id == nullptr || holder.data != id || !id_can_have_animdata(id) ||
+        BKE_animdata_from_id(id) != nullptr)
+    {
+      return binding;
+    }
+    binding.ptr = PointerRNA{id, RNA_AnimData, nullptr, RNA_id_pointer_create(id)};
+    binding.prop = RNA_struct_type_find_property(RNA_AnimData, "action");
+    binding.index = -1;
+    binding.no_data_ok = true;
     return binding;
   }
   binding.ptr = r_ptr;
   binding.prop = r_prop;
   binding.index = (index >= 0) ? index : r_index;
   return binding;
+}
+
+std::string resolve_property_why_not(const Roots &roots, const PointerRNA &data, StringRef path)
+{
+  auto leads = [](const PointerRNA *base, const std::string &sub) {
+    PointerRNA r_ptr;
+    PropertyRNA *r_prop = nullptr;
+    PointerRNA copy = *base;
+    return RNA_path_resolve_property(&copy, sub.c_str(), &r_ptr, &r_prop) && r_prop != nullptr;
+  };
+  std::string why = "data ";
+  if (data.data == nullptr) {
+    why += "none";
+  }
+  else {
+    why += data.type ? RNA_struct_identifier(data.type) : "?";
+    if (data.owner_id && data.owner_id->lib) {
+      why += ID_IS_EDITABLE(data.owner_id) ? " (linked, editable)" : " (linked, not editable)";
+    }
+    why += leads(&data, std::string(path)) ? ", the path leads to a setting there" :
+                                             ", the path leads to no setting there";
+  }
+  StringRef root, rest;
+  if (split_root(path, root, rest) && !own_property(data, path)) {
+    const PointerRNA *base = root_pointer(roots, root);
+    why += "; the context's " + std::string(root) + " ";
+    if (base == nullptr || base->data == nullptr) {
+      why += "none";
+    }
+    else {
+      why += base->type ? RNA_struct_identifier(base->type) : "?";
+      why += leads(base, std::string(rest)) ? ", the rest leads to a setting there" :
+                                              ", the rest leads to no setting there";
+    }
+  }
+  return why;
 }
 
 static std::map<std::string, std::string> &panel_categories()
@@ -1115,6 +1268,13 @@ std::string pointer_name(const PointerRNA &ptr)
   }
   char buf[256];
   PointerRNA p = ptr;
+  if (RNA_struct_is_a(p.type, RNA_ActionSlot)) {
+    /* -=S=- (interface, 12-15) An Action's slot is shown by its display name ("Cube"), as
+     * Blender's slot selector shows it; its RNA name is its identifier ("OBCube"). */
+    if (PropertyRNA *display = RNA_struct_find_property(&p, "name_display")) {
+      return RNA_property_string_get(&p, display);
+    }
+  }
   if (char *name = RNA_struct_name_get_alloc(&p, buf, sizeof(buf), nullptr)) {
     std::string r = name;
     if (name != buf) {
@@ -1390,6 +1550,28 @@ void finish_edit(bContext *C, const Binding &b, const int index)
   WM_event_add_notifier(C, NC_WINDOW, nullptr);
 }
 
+/** -=S=- (interface, 12-11) Whether Blender shows the number with a unit and reads typed text
+ * in units: Blender's `button_is_unit` (`interface.cc`). Not a frame (`PROP_UNIT_TIME`, Blender's
+ * "for now disable time unit conversion"): a frame range showed "0 s" where Blender shows 0
+ * (editors' Dope Sheet sidebar, the Action's Manual Frame Range). Not a rotation in radians;
+ * with the scene's unit system None, only rotations and seconds (`PROP_UNIT_TIME_ABSOLUTE`). */
+static bool blender_shows_unit(const Scene *scene, const PropInfo &info)
+{
+  const int unit_type = info.unit_type << 16; /* (PROP_UNIT_*, as `button_unit_type_get`.) */
+  if (scene == nullptr || unit_type == PROP_UNIT_NONE || unit_type == PROP_UNIT_TIME) {
+    return false;
+  }
+  if (unit_type == PROP_UNIT_ROTATION && scene->unit.system_rotation == USER_UNIT_ROT_RADIANS) {
+    return false;
+  }
+  if (scene->unit.system == USER_UNIT_NONE &&
+      !ELEM(unit_type, PROP_UNIT_ROTATION, PROP_UNIT_TIME_ABSOLUTE))
+  {
+    return false;
+  }
+  return true;
+}
+
 std::string format_number(bContext *C, const Binding &b, const PropInfo &info, const double v)
 {
   char buf[128];
@@ -1398,11 +1580,7 @@ std::string format_number(bContext *C, const Binding &b, const PropInfo &info, c
     SNPRINTF_UTF8(buf, "%d", int(v));
     return buf;
   }
-  if (scene && info.unit_type != 0 &&
-      info.unit_type != RNA_SUBTYPE_UNIT_VALUE(PROP_UNIT_NONE) &&
-      (scene->unit.system != USER_UNIT_NONE ||
-       info.unit_type == RNA_SUBTYPE_UNIT_VALUE(PROP_UNIT_ROTATION)))
-  {
+  if (blender_shows_unit(scene, info)) {
     BKE_unit_value_as_string_scaled(
         buf, sizeof(buf), v, info.precision, info.unit_type, scene->unit, false, true);
     return buf;
@@ -1426,8 +1604,15 @@ bool parse_number(bContext *C, const PropInfo &info, StringRef text, double *r_v
   const std::string str(text);
   if (scene) {
     char *error = nullptr;
-    const bool ok = user_string_to_number(
-        C, str.c_str(), scene->unit, info.unit_type, r_value, nullptr, true, &error);
+    /* (Text typed in units only where Blender reads it so, #blender_shows_unit.) */
+    const bool ok = user_string_to_number(C,
+                                          str.c_str(),
+                                          scene->unit,
+                                          blender_shows_unit(scene, info) ? info.unit_type : 0,
+                                          r_value,
+                                          nullptr,
+                                          true,
+                                          &error);
     if (error) {
       MEM_delete(error);
     }

@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,18 @@ struct ReadPanel {
   int buttons = 0;
   /** What could not be read, by kind ("ListBox", "a button with a function of its own"...). */
   std::vector<std::string> unread;
+  /** -=S=- (interface, 12-16) A part that opens and closes was closed: its rows are not in the
+   * block (in `unread` too). */
+  bool closed_part = false;
+};
+
+/** -=S=- (interface, 12-16) How a block is read. */
+struct ReadOptions {
+  /** The block's parts that open and close become sections of their own (a popover's); else
+   * their headers stay rows (a sidebar's panel, as before). */
+  bool parts = false;
+  /** The parts (by name) that were closed before the reader opened them: closed at first. */
+  const std::set<std::string> *closed_parts = nullptr;
 };
 
 /** Reads `pt` (and its sub-panels whose poll passes) as Blender lays it out `width_px` wide, in
@@ -87,6 +100,16 @@ bool layout_reader_button_apply(bContext *C,
 ReadPanel layout_reader_read_block(const ui::Block &block,
                                    const std::string &id,
                                    const std::string &title,
-                                   bool closed);
+                                   bool closed,
+                                   const ReadOptions &options = {});
+
+/** -=S=- (interface, 12-16) A popover's panel `pt` with its child panels, read from a block of
+ * the reader's own with every part opened: a section named `id` whose parts that open and close
+ * (child panels, `layout.panel()`) are sections of their own, closed at first where Blender's
+ * are. For a popover whose own block has a closed part, whose rows that block does not hold. */
+ReadPanel layout_reader_read_popover(bContext *C,
+                                     PanelType *pt,
+                                     const std::string &id,
+                                     int width_px);
 
 }  // namespace blender::ed::sharit

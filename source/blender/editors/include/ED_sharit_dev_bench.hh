@@ -19,4 +19,14 @@ namespace blender::ed::sharit {
  */
 bool dev_bench_tick();
 
+/**
+ * -=S=- (editors, 12-16) Bench builds only (no-ops in the iPad app): when the on-screen stick
+ * was let go as the app handles it, and each turn whether the controller's orbit stepped. When
+ * an orbit that the on-screen stick's lift ended stops, one trace line says the three times
+ * (the touch script's end sample, the lift handled, the last orbit step): a test that finds the
+ * view turning after the lift reads from it whether the lift came late or the orbit ran on.
+ */
+void dev_bench_stick_lift();
+void dev_bench_orbit(bool stepped);
+
 }  // namespace blender::ed::sharit

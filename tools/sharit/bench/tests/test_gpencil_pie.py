@@ -44,8 +44,14 @@ PAINT = ("_ts = bpy.context.tool_settings\n"
          "      'VERTEX_GREASE_PENCIL': _ts.gpencil_vertex_paint}.get(bpy.context.mode)\n"
          "_b = _p.brush if _p else None\n")
 BRUSH = PAINT + "result = _b.name if _b else None\n"
-VALUES = PAINT + ("result = {'size': _b.size, 'unprojected': _b.unprojected_size,\n"
-                  "          'strength': _b.strength, 'weight': _b.weight}\n")
+# The size and strength the brush works with, as Blender reads them (`BKE_brush_size_get`,
+# `BKE_brush_alpha_get`): the shared ones when the brush uses them (its own `use_unified_size`,
+# `use_unified_strength`; Grease Pencil's sculpt brushes do), else its own.
+VALUES = PAINT + ("_u = _p.unified_paint_settings\n"
+                  "result = {'size': _u.size if _b.use_unified_size else _b.size,\n"
+                  "          'unprojected': _b.unprojected_size,\n"
+                  "          'strength': _u.strength if _b.use_unified_strength else _b.strength,\n"
+                  "          'weight': _b.weight}\n")
 TOOL = g.AREA + ("with bpy.context.temp_override(window=_w, area=_a, region=_r):\n"
                  "    result = bpy.context.workspace.tools.from_space_view3d_mode(\n"
                  "        bpy.context.mode).idname\n")

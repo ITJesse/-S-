@@ -6,6 +6,7 @@
 #include "usd_asset_utils.hh"
 #include "usd_colorspace_utils.hh"
 #include "usd_reader_utils.hh"
+#include "usd_utils.hh"
 
 #include "BKE_image.hh"
 #include "BKE_lib_id.hh"
@@ -617,6 +618,60 @@ void USDMaterialReader::set_principled_node_inputs(bNode *principled,
 
   if (pxr::UsdShadeInput normal_input = usd_shader.GetInput(usdtokens::normal)) {
     set_node_input(normal_input, principled, "Normal", ntree, column, context);
+  }
+
+  import_occlusion_texture(usd_shader, ntree, column, context);
+}
+
+static pxr::UsdShadeShader node_graph_output_source(const pxr::UsdShadeNodeGraph &node_graph,
+                                                    const pxr::TfToken &output_name);
+
+void USDMaterialReader::import_occlusion_texture(const pxr::UsdShadeShader &usd_shader,
+                                                 bNodeTree *ntree,
+                                                 const int column,
+                                                 NodePlacementContext &ctx) const
+{
+  const pxr::UsdShadeInput occlusion_input = usd_shader.GetInput(usdtokens::occlusion);
+  if (!occlusion_input) {
+    return;
+  }
+  pxr::UsdShadeConnectableAPI source;
+  pxr::TfToken source_name;
+  pxr::UsdShadeAttributeType source_type;
+  if (!occlusion_input.GetConnectedSource(&source, &source_name, &source_type)) {
+    return;
+  }
+  pxr::UsdShadeShader texture;
+  const pxr::UsdPrim source_prim = source.GetPrim();
+  if (source_prim.IsA<pxr::UsdShadeShader>()) {
+    texture = pxr::UsdShadeShader(source_prim);
+  }
+  else if (source_prim.IsA<pxr::UsdShadeNodeGraph>()) {
+    texture = node_graph_output_source(pxr::UsdShadeNodeGraph(source_prim), source_name);
+  }
+  pxr::TfToken shader_id;
+  if (!texture || !texture.GetShaderId(&shader_id) || shader_id != usdtokens::UsdUVTexture) {
+    return;
+  }
+
+  /* Its own node even when the image also feeds another input (a packed occlusion, roughness,
+   * metallic texture): the image itself is shared. */
+  bNode *tex_image = add_node(ntree, SH_NODE_TEX_IMAGE, ctx.compute_node_loc(column + 1));
+  load_tex_image(texture, tex_image);
+  std::string label = USD_OCCLUSION_LABEL;
+  if (source_name == usdtokens::g) {
+    label += " (G)";
+  }
+  else if (source_name == usdtokens::b) {
+    label += " (B)";
+  }
+  else if (source_name == usdtokens::a) {
+    label += " (A)";
+  }
+  STRNCPY(tex_image->label, label.c_str());
+
+  if (pxr::UsdShadeInput st_input = texture.GetInput(usdtokens::st)) {
+    set_node_input(st_input, tex_image, "Vector", ntree, column + 1, ctx);
   }
 }
 

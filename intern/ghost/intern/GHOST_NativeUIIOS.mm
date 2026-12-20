@@ -1495,11 +1495,11 @@ static NSMutableDictionary *pie_gp_tool(NSString *name, NSString *idname, NSStri
   return entry;
 }
 
-static NSMutableDictionary *pie_config(NSArray *palettes)
+static NSMutableDictionary *pie_config(NSArray *palettes, NSInteger slot_count = 6)
 {
   return [@{
     @"version" : @1,
-    @"slot_count" : @6,
+    @"slot_count" : @(slot_count),
     @"size" : @"M",
     @"active" : @0,
     @"palettes" : [palettes mutableCopy],
@@ -1555,15 +1555,150 @@ static NSMutableDictionary *pie_gpencil_draw_default_config()
   ]);
 }
 
+/** Sculpt Mode: Blender's nine sculpt brushes for Grease Pencil in one palette of seven slots. */
+static NSMutableDictionary *pie_gpencil_sculpt_default_config()
+{
+  NSString *lib = @"gp_sculpt";
+  return pie_config(@[
+    pie_palette(@"Sculpt",
+                @[
+                  @[ pie_gp_brush(lib, @"Smooth", @"wand.and.rays") ],
+                  @[ pie_gp_brush(lib, @"Thickness", @"lineweight") ],
+                  @[ pie_gp_brush(lib, @"Strength", @"circle.lefthalf.filled") ],
+                  @[ pie_gp_brush(lib, @"Randomize", @"dice") ],
+                  @[ pie_gp_brush(lib, @"Grab", @"hand.draw"), pie_gp_brush(lib, @"Pull", @"arrow.up.right") ],
+                  @[ pie_gp_brush(lib, @"Twist", @"tornado"),
+                     pie_gp_brush(lib, @"Pinch", @"arrow.down.right.and.arrow.up.left") ],
+                  @[ pie_gp_brush(lib, @"Clone", @"plus.square.on.square") ],
+                ]),
+  ],
+                    7);
+}
+
+/** Weight Paint: Blender's four weight brushes, a slot each. */
+static NSMutableDictionary *pie_gpencil_weight_default_config()
+{
+  NSString *lib = @"gp_weight";
+  return pie_config(@[
+    pie_palette(@"Weight",
+                @[
+                  @[ pie_gp_brush(lib, @"Paint", @"paintbrush") ],
+                  @[ pie_gp_brush(lib, @"Blur", @"drop") ],
+                  @[ pie_gp_brush(lib, @"Average", @"equal.circle") ],
+                  @[ pie_gp_brush(lib, @"Smear", @"hand.point.up.left") ],
+                ]),
+  ],
+                    4);
+}
+
+/** Vertex Paint: Blender's five vertex-colour brushes, a slot each. */
+static NSMutableDictionary *pie_gpencil_vertex_default_config()
+{
+  NSString *lib = @"gp_vertex";
+  return pie_config(@[
+    pie_palette(@"Vertex",
+                @[
+                  @[ pie_gp_brush(lib, @"Paint", @"paintbrush") ],
+                  @[ pie_gp_brush(lib, @"Blur", @"drop") ],
+                  @[ pie_gp_brush(lib, @"Average", @"equal.circle") ],
+                  @[ pie_gp_brush(lib, @"Smear", @"hand.point.up.left") ],
+                  @[ pie_gp_brush(lib, @"Replace", @"arrow.triangle.2.circlepath") ],
+                ]),
+  ],
+                    5);
+}
+
+/** -=S=- (sculpt, 12-13, the user: "A: common ones") Edit Mode's Stroke Actions: the common
+ * operations of Blender's Stroke menu (`VIEW3D_MT_edit_greasepencil_stroke`), as the modeling
+ * pie's Mesh palette has the Mesh menu's. Each entry is the menu's own: where the menu opens a
+ * sub-menu (Simplify, Join, Set Caps) its items are the slot's entries, so no Blender popup opens
+ * over the pie. Named apart from the Stroke palette (the toolbar's Pen, Interpolate, Gradient). */
+static NSString *const kPieGpStrokeActions = @"Stroke Actions";
+
+/** An operator entry that names its own symbol (as `pie_gp_tool`'s entries do). */
+static NSMutableDictionary *pie_gp_op(NSString *name,
+                                      NSString *idname,
+                                      NSDictionary *props,
+                                      NSString *symbol)
+{
+  NSMutableDictionary *entry = pie_op(name, idname, props);
+  entry[@"symbol"] = symbol;
+  return entry;
+}
+
+static NSMutableDictionary *pie_gpencil_stroke_actions_palette()
+{
+  NSString *simplify = @"grease_pencil.stroke_simplify", *join = @"grease_pencil.join_selection",
+           *caps = @"grease_pencil.caps_set";
+  return pie_palette(
+      kPieGpStrokeActions,
+      @[
+        @[ pie_gp_op(@"Subdivide", @"grease_pencil.stroke_subdivide", nil, @"square.grid.2x2") ],
+        @[ pie_gp_op(@"Simplify Fixed", simplify, @{@"mode" : @"FIXED"}, @"line.3.horizontal.decrease"),
+           pie_gp_op(@"Simplify Adaptive", simplify, @{@"mode" : @"ADAPTIVE"}, @"line.3.horizontal.decrease"),
+           pie_gp_op(@"Simplify Sample", simplify, @{@"mode" : @"SAMPLE"}, @"line.3.horizontal.decrease"),
+           pie_gp_op(@"Simplify Merge", simplify, @{@"mode" : @"MERGE"}, @"arrow.triangle.merge") ],
+        @[ pie_gp_op(@"Join Strokes", join, @{@"type" : @"JOINSTROKES"}, @"link"),
+           pie_gp_op(@"Split and Copy", join, @{@"type" : @"SPLITCOPY"}, @"plus.square.on.square"),
+           pie_gp_op(@"Split", join, @{@"type" : @"SPLIT"}, @"scissors") ],
+        @[ pie_gp_op(@"Close", @"grease_pencil.cyclical_set", @{@"type" : @"CLOSE"}, @"circle"),
+           pie_gp_op(@"Switch Direction", @"grease_pencil.stroke_switch_direction", nil,
+                     @"arrow.left.arrow.right") ],
+        @[ pie_gp_op(@"Caps Rounded", caps, @{@"type" : @"ROUND"}, @"capsule"),
+           pie_gp_op(@"Caps Flat", caps, @{@"type" : @"FLAT"}, @"rectangle"),
+           pie_gp_op(@"Toggle Start Cap", caps, @{@"type" : @"START"}, @"arrow.left.to.line"),
+           pie_gp_op(@"Toggle End Cap", caps, @{@"type" : @"END"}, @"arrow.right.to.line") ],
+        @[ pie_gp_op(@"Outline", @"grease_pencil.outline", nil, @"square.on.square.dashed"),
+           pie_gp_op(@"Set Uniform Thickness", @"grease_pencil.set_uniform_thickness", nil,
+                     @"lineweight") ],
+      ]);
+}
+
+/** Edit Mode: the toolbar's tools (no brushes): Select, Transform, Stroke; then Stroke Actions. */
+static NSMutableDictionary *pie_gpencil_edit_default_config()
+{
+  NSMutableDictionary *config = pie_config(@[
+    pie_palette(@"Select",
+                @[
+                  @[ pie_gp_tool(@"Tweak", @"builtin.select", @"cursorarrow") ],
+                  @[ pie_gp_tool(@"Select Box", @"builtin.select_box", @"rectangle.dashed") ],
+                  @[ pie_gp_tool(@"Select Lasso", @"builtin.select_lasso", @"lasso") ],
+                  @[ pie_gp_tool(@"Select Circle", @"builtin.select_circle", @"circle.dashed") ],
+                ]),
+    pie_palette(@"Transform",
+                @[
+                  @[ pie_gp_tool(@"Move", @"builtin.move", @"arrow.up.and.down.and.arrow.left.and.right") ],
+                  @[ pie_gp_tool(@"Rotate", @"builtin.rotate", @"arrow.triangle.2.circlepath") ],
+                  @[ pie_gp_tool(@"Scale", @"builtin.scale", @"arrow.up.left.and.arrow.down.right"),
+                     pie_gp_tool(@"Transform", @"builtin.transform", @"move.3d") ],
+                  @[ pie_gp_tool(@"Radius", @"builtin.radius", @"lineweight") ],
+                  @[ pie_gp_tool(@"Bend", @"builtin.bend", @"arrow.turn.up.right") ],
+                  @[ pie_gp_tool(@"Shear", @"builtin.shear", @"skew"),
+                     pie_gp_tool(@"To Sphere", @"builtin.to_sphere", @"circle.circle") ],
+                ]),
+    pie_palette(@"Stroke",
+                @[
+                  @[ pie_gp_tool(@"Pen", @"builtin.pen", @"pencil.tip") ],
+                  @[ pie_gp_tool(@"Interpolate", @"builtin.interpolate", @"arrow.left.and.right") ],
+                  @[ pie_gp_tool(@"Gradient", @"builtin.texture_gradient", @"square.righthalf.filled") ],
+                ]),
+    pie_gpencil_stroke_actions_palette(),
+  ]);
+  config[@"stroke_actions_added"] = @YES;
+  return config;
+}
+
 /** The default palettes of Grease Pencil's pie for `context` ("gpencil_draw", ...), or nil. */
 static NSMutableDictionary * (^pie_gpencil_defaults(NSString *context))(void)
 {
-  if ([context isEqualToString:@"gpencil_draw"]) {
-    return ^NSMutableDictionary * {
-      return pie_gpencil_draw_default_config();
-    };
-  }
-  return nil;
+  NSDictionary<NSString *, NSMutableDictionary * (^)(void)> *all = @{
+    @"gpencil_draw" : ^NSMutableDictionary * { return pie_gpencil_draw_default_config(); },
+    @"gpencil_sculpt" : ^NSMutableDictionary * { return pie_gpencil_sculpt_default_config(); },
+    @"gpencil_weight" : ^NSMutableDictionary * { return pie_gpencil_weight_default_config(); },
+    @"gpencil_vertex" : ^NSMutableDictionary * { return pie_gpencil_vertex_default_config(); },
+    @"gpencil_edit" : ^NSMutableDictionary * { return pie_gpencil_edit_default_config(); },
+  };
+  return all[context];
 }
 
 /**
@@ -1871,6 +2006,22 @@ static BOOL pie_same_entry(NSDictionary *a, NSDictionary *b)
         }
         _config[@"layout"] = @(kPieLayout);
         _config[@"active"] = @0;
+        [self save];
+      }
+      /* -=S=- (sculpt, 12-13) Edit Mode's Stroke Actions came after the Edit Mode pie: a file of the
+       * user's changes from before gets the palette once, at the end, the rest as the user left
+       * it (removed later, it stays removed). */
+      if ([_file isEqualToString:@"ios_gpencil_edit_pie.json"] &&
+          ![_config[@"stroke_actions_added"] boolValue])
+      {
+        bool has = false;
+        for (NSDictionary *palette in _config[@"palettes"]) {
+          has = has || [palette[@"name"] isEqual:kPieGpStrokeActions];
+        }
+        if (!has) {
+          [_config[@"palettes"] addObject:pie_gpencil_stroke_actions_palette()];
+        }
+        _config[@"stroke_actions_added"] = @YES;
         [self save];
       }
     }
@@ -4372,7 +4523,7 @@ static NSArray *arr(id value)
   const bool l2_held = (buttons & trigger_bit) != 0;
   NSString *wanted_meter = both_held ? @"strength" :
                            l1_held   ? @"size" :
-                           l2_held   ? @"falloff" :
+                           l2_held   ? ([self sliderState:@"weight"] ? @"weight" : @"falloff") :
                                        nil;
   (void)released;
 

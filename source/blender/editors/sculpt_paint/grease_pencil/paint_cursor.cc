@@ -24,6 +24,7 @@
 #include "ED_view3d.hh"
 
 #include "grease_pencil_intern.hh"
+#include "sharit_gp_predicted_tip.hh" /* -=S=- */
 
 namespace blender::ed::sculpt_paint {
 static int project_brush_radius_grease_pencil(ViewContext *vc,
@@ -100,6 +101,7 @@ void grease_pencil_cursor_draw(PaintCursorContext &pcontext)
   if (pcontext.mode == PaintMode::GPencil) {
     /* Hide the cursor while drawing. */
     if (grease_pencil->runtime->is_drawing_stroke) {
+      sharit_gp_predicted_tip_draw(pcontext); /* -=S=- (`gp_predicted_tip`, off by default) */
       return;
     }
 

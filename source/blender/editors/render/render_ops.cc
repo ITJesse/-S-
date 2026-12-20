@@ -12,6 +12,8 @@
 
 #include "WM_api.hh"
 
+#include "ED_sharit_frame.hh" /* -=S=- */
+
 #include "render_intern.hh" /* own include */
 
 namespace blender {
@@ -20,6 +22,7 @@ namespace blender {
 
 void ED_operatortypes_render()
 {
+  ed::sharit::render_operatortypes(); /* -=S=- (usd, 12-15): Save to Photos. */
   WM_operatortype_append(OBJECT_OT_material_slot_add);
   WM_operatortype_append(OBJECT_OT_material_slot_remove);
   WM_operatortype_append(OBJECT_OT_material_slot_assign);

@@ -85,6 +85,17 @@ struct Roots {
   /** The armature posed while weight painting (`context.pose_object`: the Bones overlay in
    * Weight Paint). */
   PointerRNA pose_object = {};
+  /** -=S=- (editors, 12-11) The Dope Sheet's or the Graph Editor's action (`context.active_action`:
+   * its sidebar's Action, Slot and Custom Properties panels), read only in those editors. */
+  PointerRNA active_action = {};
+  /** -=S=- (interface, 12-14) What an editor's sidebar panels are about and Blender gives no
+   * path to from a data-block (a keyframe, a driver, a node of a material's own tree), read only
+   * in their editors: the Node Editor's active node (`context.active_node`), the Graph Editor's
+   * active F-Curve (`context.active_editable_fcurve`) and its active keyframe (the Active
+   * Keyframe panel's, `BKE_fcurve_active_keyframe_index`). */
+  PointerRNA active_node = {};
+  PointerRNA active_fcurve = {};
+  PointerRNA active_keyframe = {};
   /** The object's first modifier of a type (Blender's Properties context pointers `cloth`,
    * `soft_body`, `collision`, `fluid`, `dynamic_paint`; and the first Geometry Nodes modifier):
    * the Physics tab's panels. None when it has none. */
@@ -139,8 +150,12 @@ struct Binding {
 
   bool valid() const
   {
-    return prop != nullptr && ptr.data != nullptr;
+    /* -=S=- (interface, 12-15) `animation_data.action` of a data-block with no animation data
+     * yet: a typed pointer with no data, Blender's `template_action` way (#resolve_property). */
+    return prop != nullptr && (ptr.data != nullptr || (no_data_ok && ptr.owner_id != nullptr));
   }
+  /** Set only by #resolve_property for that one case. */
+  bool no_data_ok = false;
 };
 
 /** `b` with its key (#Binding::key) made now: call only while `b.ptr` is alive (in the build or
@@ -156,7 +171,8 @@ bool binding_rebind(Binding &b, keys::IdCache &ids);
 /** A struct pointer from a data path ("object", "object.lineart"). Null when it doesn't
  * resolve (e.g. no motion path yet). */
 PointerRNA resolve_data(const Roots &roots, StringRef data_path);
-/** -=S=-: a local data-block as `resolve_data`'s "id:<ID code>:<name>" ("" for a linked or an
+/** -=S=-: a local data-block as `resolve_data`'s "id:<ID code>:<name>", an editable linked one
+ * (an asset brush) as "idlib:<ID code>:<library name>/<name>" ("" for other linked data or an
  * embedded one: it has no such name). */
 std::string id_data_ref(const ID *id);
 /** A new refresh of a host: the `py:` data answers of the last one are dropped (each expression
@@ -170,6 +186,11 @@ std::optional<std::string> property_address(const PointerRNA &ptr, PropertyRNA *
 
 /** A property from a row path, relative to `data` unless the path starts with a root name. */
 Binding resolve_property(const Roots &roots, const PointerRNA &data, StringRef path, int index);
+
+/** -=S=- (interface, 12-18) Why #resolve_property finds no setting for `path` on `data`, in
+ * words for a trace: the data's type and library, the context's root of that name when the path
+ * starts with one, and whether the path leads to a setting from each. */
+std::string resolve_property_why_not(const Roots &roots, const PointerRNA &data, StringRef path);
 
 /** Evaluates condition names: a property of `data`, a rooted path, or a special name
  * (`engine`, `has_collections`). Enums give their identifier, pointers and collections their

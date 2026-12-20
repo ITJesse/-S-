@@ -49,6 +49,16 @@ NS_ASSUME_NONNULL_BEGIN
  * panel, the user: "double or triple the size ... it should be pretty big"): the glyph's scale,
  * its column as wide as the glyph needs and never under 44 pt. 0 (the Outliner): the kit's. */
 @property(nonatomic) CGFloat eyeScale;
+/** -=S=- (editors, 12-15, GitHub issue 11: long names were cut and nothing scrolled) How far the
+ * list is scrolled sideways, in points: the tree part of the row (the disclosure, the icon and
+ * the name) is that far to the left, cut at the row's left end and at its right-hand columns,
+ * which stay where they are (as Blender's Outliner keeps its columns). 0: as before. */
+@property(nonatomic) CGFloat scrollX;
+/** The tree part's holder: the disclosure, the icon and the name are in it. */
+@property(nonatomic, strong, readonly) UIView *tree;
+/** Where a name starts in a row of that depth, and what stands right of the name, in points:
+ * what a row needs across is the first, its name's width and the second. */
++ (CGFloat)nameStartForDepth:(int)depth modeColumn:(BOOL)mode traits:(UITraitCollection *)traits;
 
 /** A row's height, its icons' size and its name's font, for these traits (the kit's). */
 + (CGFloat)rowHeightForTraits:(UITraitCollection *)traits;

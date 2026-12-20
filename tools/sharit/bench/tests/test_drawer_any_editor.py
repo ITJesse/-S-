@@ -96,15 +96,20 @@ def _drawer_types(b):
 
 def test_the_editors_list_offers_every_editor_blender_has(b):
     """In Layout the list's Any Editor rows are Blender's editor types by name, all of them but
-    the 3D Viewport, in Blender's order."""
+    the 3D Viewport, in Blender's order. -=S=- (interface, 12-18, the master's word for Build 9)
+    Nor Preferences and Project Settings: all Blender-drawn as an editor, never offered in Touch
+    (Preferences is the app menu's native sheet)."""
     b.reset()
     steps.switch_workspace(b, "Layout")
-    want = [name for ident, name in b.py(TYPES) if ident and ident != "VIEW_3D"]
+    want = [name for ident, name in b.py(TYPES)
+            if ident and ident not in ("VIEW_3D", "PREFERENCES", "PROJECT")]
     assert len(want) >= 20, "Blender's list looks short: %r" % want
     every = _every_editor(b)
     got = [name for _, name, _ in every]
     assert got == want, "the lists %r are not Blender's %r (only ours: %r, only Blender's: %r)" % (
         got, want, [x for x in got if x not in want], [x for x in want if x not in got])
+    for left_out in ("Preferences", "Project Settings"):
+        assert left_out not in got, "%r is offered for the drawer in Touch" % left_out
     # Blender's groups (its editor-type menu's headings), several of them.
     assert len({g for g, _, _ in every}) >= 3, every
 

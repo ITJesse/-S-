@@ -30,6 +30,8 @@ bool dev_bench_tick()
 {
   return false;
 }
+void dev_bench_stick_lift() {}
+void dev_bench_orbit(bool /*stepped*/) {}
 
 /* `sharit_bench.mm`. */
 void bench_tick(bContext * /*C*/) {}

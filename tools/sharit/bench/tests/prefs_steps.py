@@ -82,12 +82,19 @@ def close_blender(b):
     restore_developer_ui(b)
 
 
+# -=S=- (editors, 12-15) In Touch `screen.userpref_show` shows the native sheet (no window of
+# Blender's). A test whose set-up needs Blender's own Preferences window asks for it first, once,
+# by the bench's own door (`sharit_dev_bench.mm`); in Desktop style the line changes nothing.
+BLENDER_WINDOW = ("import ctypes\n"
+                  "ctypes.CDLL(None).SHARIT_benchPreferencesBlenderWindow()\n")
+
+
 def open_blender_by_script(b, section):
     """Blender's own Preferences at `section` (an identifier), opened by script (set-up: since
     12-07 every section a test of Blender's own panel needs is native in the sheet), its whole
     list shown: Blender's window with its title bar's Done."""
-    b.py("bpy.context.preferences.active_section = %r\n"
-         "bpy.ops.screen.userpref_show()\nresult = 1" % section)
+    b.py("bpy.context.preferences.active_section = %r\n" % section +
+         BLENDER_WINDOW + "bpy.ops.screen.userpref_show()\nresult = 1")
     b.wait_for(text="Done", cls="UIButton", timeout=8.0)
 
 

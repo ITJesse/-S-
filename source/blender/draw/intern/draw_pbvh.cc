@@ -4929,16 +4929,14 @@ std::optional<Vector<DrawCache::MergedBatch>> DrawCacheImpl::ensure_merged_tris_
     levels.as_mutable_span().take_front(dense_lod_level_.size()).copy_from(dense_lod_level_);
     dense_lod_level_ = std::move(levels);
   }
-  /* The coarsest level whose edges stay under about a pixel: level l (cells 2^l edges) below
-   * 0.6 / 2^(l-1) pixels per edge. A node goes finer again only above 0.7 / 2^(l-1) (as
-   * multires). */
-  /* SHARiT (F6/orbit, measurement): `dense_lod_wide_` / `dense_lod_wider_` take the coarse level
-   * at twice / three times the edge length (a coarser picture while the view moves; the settle
-   * frame is full detail as always). Off by default. */
-  const float lod_scale = !lod                                      ? 1.0f :
-                          SHARIT_DEV_SWITCH("dense_lod_wider_") ? 3.0f :
-                          SHARIT_DEV_SWITCH("dense_lod_wide_")  ? 2.0f :
-                                                                   1.0f;
+  /* The coarsest level whose edges stay under 1.8 pixels: level l (cells 2^l edges) below
+   * 1.8 / 2^(l-1) pixels per edge. A node goes finer again only above 2.1 / 2^(l-1) (as
+   * multires).
+   * -=S=- (plan decision 39, the user, 12-06: "for this lets always go with faster!"): 1.8 is the
+   * default, the fastest measured on the iPad (the orbit 1.80 ms against 2.64 at 0.6, which was
+   * the default until 12-08); the picture is a little coarser only while the view moves, and the
+   * frame after it stops is full detail as always. `dense_lod_narrow_` "on" is the control: 0.6. */
+  const float lod_scale = (!lod || SHARIT_DEV_SWITCH("dense_lod_narrow_")) ? 1.0f : 3.0f;
   const auto level_for = [](const float pixels, const float limit) {
     int level = 0;
     float bound = limit;

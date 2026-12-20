@@ -295,9 +295,14 @@ def test_usd_scale_point_instances_10k(b):
 
 
 def test_usd_scale_scene_instances_10k(b):
-    """10,000 instanceable references to one mesh: imported, timed, its memory read."""
+    """10,000 instanceable references to one mesh: imported, timed, its memory read. The
+    importer's default Instances mode is Automatic (decision 46): the 10,000 come in as one group
+    of points, not as 10,000 objects (`test_usd_scale_instances_modes_on_10k` has each mode)."""
     got = _measure(b, "scene_instances_10k")
-    assert got["objects"] >= 10000, got
+    state = b.py(SCENE_STATE)
+    assert state["empties"] == {} and [g[1] for g in state["groups"]] == [10000], \
+        (len(state["empties"]), state["groups"])
+    assert got["objects"] < 10, got
     _gate(got)
 
 

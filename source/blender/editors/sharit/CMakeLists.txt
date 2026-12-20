@@ -16,6 +16,8 @@ set(INC
   ../../animrig
   ../../blenfont
   ../../imbuf
+  ../../imbuf/movie
+  ../../render
   ../../python
   ../space_outliner
   ../../depsgraph
@@ -57,8 +59,12 @@ set(SRC
   sharit_settings_sheet.mm
   sharit_preferences.mm
   sharit_gamepad_status.mm
+  sharit_audio_output.mm
   sharit_search_list.mm
   sharit_files.mm
+  sharit_render_output.mm
+  sharit_photos_save.mm
+  sharit_work_wait.mm
   sharit_header.mm
   sharit_header_builtin.cc
   sharit_tooltab_builtin.cc
@@ -90,6 +96,8 @@ set(SRC
 
 # The native canvas host and the Image and Movie Clip editors (Touch), in a block of their own.
 list(APPEND SRC sharit_editor_canvas.mm sharit_image_editor.mm sharit_editor_canvas.hh)
+# -=S=- (editors, 12-11) The drawer Image Editor's tool column.
+list(APPEND SRC sharit_image_tools.mm)
 list(APPEND SRC sharit_clip_editor.mm)
 list(APPEND SRC sharit_action_editor.mm)
 list(APPEND SRC sharit_frame_strip.mm)
@@ -115,7 +123,7 @@ set_source_files_properties(sharit_sculpt_brush.mm PROPERTIES COMPILE_FLAGS
 list(APPEND SRC sharit_sculpt_objects.mm)
 set_source_files_properties(sharit_sculpt_objects.mm PROPERTIES COMPILE_FLAGS
   "-fobjc-arc -Wno-unguarded-availability-new -Wno-unguarded-availability")
-set_source_files_properties(sharit_editor_canvas.mm sharit_image_editor.mm sharit_clip_editor.mm sharit_action_editor.mm sharit_frame_strip.mm sharit_pane_bar.mm sharit_tool_bar.mm PROPERTIES COMPILE_FLAGS
+set_source_files_properties(sharit_editor_canvas.mm sharit_image_editor.mm sharit_image_tools.mm sharit_clip_editor.mm sharit_action_editor.mm sharit_frame_strip.mm sharit_pane_bar.mm sharit_tool_bar.mm PROPERTIES COMPILE_FLAGS
   "-fobjc-arc -Wno-unguarded-availability-new -Wno-unguarded-availability")
 
 # SHARiT: Apple Pay donations, only with WITH_SHARIT_APPLE_PAY (`sharit_apple_pay_config.hh`).
@@ -172,7 +180,7 @@ endif()
 
 blender_add_lib(bf_editor_sharit "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 
-set_source_files_properties(sharit_door.mm sharit_bench_off.mm sharit_field_trace.mm sharit_asset_shelf.mm sharit_bench.mm sharit_dev_bench.mm sharit_number_pad.mm sharit_panel_check.mm sharit_panels.mm sharit_curve_bind.mm sharit_outliner.mm sharit_popups.mm sharit_touch_layout.mm sharit_workspace_check.mm sharit_dock_check.mm sharit_outliner_check.mm sharit_panels_check.mm sharit_popups_check.mm sharit_touch_layout_check.mm sharit_header.mm sharit_dialogs.mm sharit_welcome.mm sharit_info_sheet.mm sharit_settings_sheet.mm sharit_preferences.mm sharit_gamepad_status.mm sharit_search_list.mm sharit_files.mm sharit_view_text.mm sharit_drag_feedback.mm PROPERTIES COMPILE_FLAGS
+set_source_files_properties(sharit_door.mm sharit_bench_off.mm sharit_field_trace.mm sharit_asset_shelf.mm sharit_bench.mm sharit_dev_bench.mm sharit_number_pad.mm sharit_panel_check.mm sharit_panels.mm sharit_curve_bind.mm sharit_outliner.mm sharit_popups.mm sharit_touch_layout.mm sharit_workspace_check.mm sharit_dock_check.mm sharit_outliner_check.mm sharit_panels_check.mm sharit_popups_check.mm sharit_touch_layout_check.mm sharit_header.mm sharit_dialogs.mm sharit_welcome.mm sharit_info_sheet.mm sharit_settings_sheet.mm sharit_preferences.mm sharit_gamepad_status.mm sharit_audio_output.mm sharit_search_list.mm sharit_files.mm sharit_render_output.mm sharit_photos_save.mm sharit_work_wait.mm sharit_view_text.mm sharit_drag_feedback.mm PROPERTIES COMPILE_FLAGS
   "-fobjc-arc -Wno-unguarded-availability-new -Wno-unguarded-availability")
 
 # RNA_prototypes.hh dna_type_offsets.h

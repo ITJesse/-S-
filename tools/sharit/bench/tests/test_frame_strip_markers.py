@@ -27,6 +27,8 @@ marker menu.
 
 import time
 
+import test_search
+
 import workspace_steps as steps
 
 UNDO_STEPS = "import _sharit_frame\nn, i = _sharit_frame.undo_steps()\nresult = n[:i + 1]"
@@ -192,18 +194,61 @@ def test_with_lock_markers_a_drag_from_a_mark_scrubs(b):
     b.py("bpy.context.scene.tool_settings.lock_markers = False")
 
 
-def test_a_double_tap_on_a_mark_is_blenders_rename(b):
-    """A double tap on a mark: its first tap Blender's click (selects it), its second Blender's
-    double click there, the marker's name panel (`TOPBAR_PT_name_marker`), with the name in it.
+RENAME_FIELD = "rename.field"
 
-    Only its opening is read: the panel closes again by itself within half a second, as it does
-    when Python calls `wm.call_panel` for it (a fault of the name panels' popover, reported to
-    the master 12-04; a plain popover such as `DOPESHEET_PT_snapping` stays open)."""
+
+def _blender_popups(b):
+    return [(r.get("blocks"), r.get("points")) for r in b.blender_drawn() if r.get("popup")]
+
+
+def _rename_by_double_tap(b):
+    """A double tap on M_60: the native rename's field, with the mark selected and the frame
+    where it was."""
     _editor(b, "DOPESHEET")
     b.double_tap(_mark(b, "DOPESHEET", 60))
-    b.wait_for(timeout=2.0, text="M_60", cls="UIButtonLabel")
+    field = b.wait_for(ident=RENAME_FIELD, timeout=6.0)
+    assert field.text == "M_60", field.text
     assert [m[0] for m in _markers(b) if m[2]] == ["M_60"], _markers(b)
     assert b.py(FRAME) == 1
+    assert not _blender_popups(b), "Blender's popover drawn: %r" % (_blender_popups(b),)
+    return field
+
+
+def test_a_double_tap_on_a_mark_is_the_native_rename(b):
+    """A double tap on a mark: its first tap Blender's click (selects it), its second Blender's
+    double click there, Rename Marker (`marker.rename` by the keymap's double click: the marker's
+    name panel, `TOPBAR_PT_name_marker`). In Touch that panel is the iPad's own rename
+    (-=S=-, interface 12-14, `rename_native`): an alert with the mark's name in its field. Rename
+    sets the name with one undo step, and Undo gives the old name back; the frame stays; nothing
+    of Blender's is drawn."""
+    _rename_by_double_tap(b)
+    before = b.py(UNDO_STEPS)
+    b.key("A", cmd=True)
+    test_search.keys(b, "Beat")
+    b.tap(b.wait_for(text="Rename", cls="UILabel", timeout=4.0), settle=0.8)
+    b.wait_gone(ident=RENAME_FIELD, timeout=6.0)
+    b.wait_until(lambda: [m[:2] for m in _markers(b)] == [["Beat", 60], ["M_20", 20]], timeout=5.0,
+                 what="the mark renamed Beat (%r)" % _markers(b))
+    steps_made = _new_steps(b, before)
+    assert len(steps_made) == 1, "the rename made %r, not one undo step" % (steps_made,)
+    assert b.py(FRAME) == 1
+    assert not _blender_popups(b), "a Blender popup left: %r" % (_blender_popups(b),)
+    b.tap(b.one(text="Undo", cls="SKButton"), settle=0.8)
+    b.wait_until(lambda: [m[:2] for m in _markers(b)] == [["M_20", 20], ["M_60", 60]], timeout=5.0,
+                 what="Undo giving the name M_60 back (%r)" % _markers(b))
+
+
+def test_cancel_in_the_marks_rename_keeps_its_name(b):
+    _rename_by_double_tap(b)
+    before = b.py(UNDO_STEPS)
+    test_search.keys(b, "xyz")
+    b.tap(b.wait_for(text="Cancel", cls="UILabel", timeout=4.0), settle=0.8)
+    b.wait_gone(ident=RENAME_FIELD, timeout=6.0)
+    time.sleep(0.5)
+    assert [m[:2] for m in _markers(b)] == [["M_20", 20], ["M_60", 60]], _markers(b)
+    assert _new_steps(b, before) == [], _new_steps(b, before)
+    assert b.py(FRAME) == 1
+    assert not _blender_popups(b), "a Blender popup left: %r" % (_blender_popups(b),)
 
 
 def test_a_long_press_on_a_mark_opens_the_marker_menu(b):

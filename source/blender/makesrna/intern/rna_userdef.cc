@@ -1325,6 +1325,11 @@ static const EnumPropertyItem *rna_userdef_audio_device_itemf(bContext * /*C*/,
   char **names = BKE_sound_get_device_names();
 
   for (i = 0; names[i]; i++) {
+    /* -=S=- (audio, A5): a device not offered here (OpenAL on the iPad, `BKE_sound_device_hidden`);
+     * the others keep their index as their value, as the preference stores it. */
+    if (BKE_sound_device_hidden(names[i])) {
+      continue;
+    }
     EnumPropertyItem new_item = {i, names[i], 0, names[i], names[i]};
     RNA_enum_item_add(&item, &totitem, &new_item);
   }

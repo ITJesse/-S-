@@ -688,9 +688,17 @@ kernel void grids_layer(device float *positions [[buffer(0)]],
   positions[vert * 3 + 2] = position.z + translation.z;
 }
 
-/* Snake Hook (`snake_hook.cc`, #calc_grids without the elastic mode): the grab delta (in `offset`)
- * by the factor and strength, the pinch and the rake rotation. With the rake, vertices with no
- * factor get its move too (the CPU's rounding), as on the CPU. */
+/* (Below, with Elastic Deform's kernel.) */
+static float kelvinlet_grab_term(constant Params &p, const float radius, const int i);
+
+/* Snake Hook (`snake_hook.cc`, #calc_grids): the grab delta (in `offset`) by the factor and
+ * strength, the pinch and the rake rotation. With the rake, vertices with no factor get its move
+ * too (the CPU's rounding), as on the CPU.
+ * -=S=- (sculpt, 12-12) `elastic_type` 2: the elastic mode (Elastic Snake Hook), as the CPU: the grab
+ * delta, pinch and rake at a factor of 1, then #calc_kelvinet_translation: the triscale Kelvinlet
+ * fade of the vertex's current position (`kelvinlet` 0-6 from #BKE_kelvinlet_init_params with the
+ * radius, the strength, 1.0 and 0.4), by the mask factor times strength x 20 times auto-masking
+ * (every tile of the nodes; no falloff, texture or front-face test, as the CPU). */
 kernel void grids_snake_hook(device float *positions [[buffer(0)]],
                              device const float *normals [[buffer(1)]],
                              device const float *masks [[buffer(2)]],
@@ -708,7 +716,11 @@ kernel void grids_snake_hook(device float *positions [[buffer(0)]],
     return;
   }
   const float3 position = load3(positions, vert);
-  const float factor = brush_factor(p, position, vert, normals, masks, lut, automask, tex_pixels) * p.strength;
+  const bool elastic = p.elastic_type == 2;
+  const float factor = elastic ? 1.0f :
+                                 brush_factor(p, position, vert, normals, masks, lut, automask,
+                                              tex_pixels) *
+                                     p.strength;
   if (factor == 0.0f && p.use_rake == 0) {
     return;
   }
@@ -752,6 +764,28 @@ kernel void grids_snake_hook(device float *positions [[buffer(0)]],
     r.z = sw * -qz + sz * qw - sx * qy + sy * qx;
     r += location;
     translation += r - position;
+  }
+  if (elastic) {
+    /* #fill_factor_from_hide_and_mask, #scale_factors (strength x 20), auto-masking, then
+     * #calc_kelvinet_translation: #BKE_kelvinlet_grab_triscale of the translation, by the factor. */
+    float elastic_factor = p.use_mask ? 1.0f - masks[vert] : 1.0f;
+    elastic_factor *= p.strength * 20.0f;
+    if (p.use_automask != 0) {
+      elastic_factor *= automask[vert];
+    }
+    const float3 d = position - location;
+    const float radius = sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    const float k0 = kelvinlet_grab_term(p, radius, 0);
+    const float k1 = kelvinlet_grab_term(p, radius, 1);
+    const float k2 = kelvinlet_grab_term(p, radius, 2);
+    const float rs0 = p.kelvinlet[4], rs1 = p.kelvinlet[5], rs2 = p.kelvinlet[6];
+    const float w0 = 1.0f;
+    const float w1 = -(((rs2 * rs2) - (rs0 * rs0)) / ((rs2 * rs2) - (rs1 * rs1)));
+    const float w2 = (((rs1 * rs1) - (rs0 * rs0)) / ((rs2 * rs2) - (rs1 * rs1)));
+    const float u = w0 * k0 + w1 * k1 + w2 * k2;
+    const float fade = u * p.kelvinlet[2] / (w0 / rs0 + w1 / rs1 + w2 / rs2);
+    translation = translation * fade;
+    translation = translation * elastic_factor;
   }
   positions[vert * 3] = position.x + translation.x;
   positions[vert * 3 + 1] = position.y + translation.y;
@@ -8890,18 +8924,50 @@ bool grids_snake_hook_brush(const Sculpt &sd,
                             const IndexMask &node_mask)
 {
   const SculptSession &ss = *object.runtime->sculpt_session;
-  if (ss.cache == nullptr || brush.snake_hook_deform_type == BRUSH_SNAKE_HOOK_DEFORM_ELASTIC) {
+  const bool elastic = brush.snake_hook_deform_type == BRUSH_SNAKE_HOOK_DEFORM_ELASTIC;
+  if (ss.cache == nullptr ||
+      (elastic && SHARIT_DEV_SWITCH("gpu_snake_hook_elastic_grids_off_")))
+  {
     return false;
   }
   const StrokeCache &cache = *ss.cache;
   GridsDabTiles tiles;
   tiles.allow_automask = true;
   tiles.allow_texture = true;
-  if (!grids_dab_tiles(sd, object, brush, node_mask, false, tiles)) {
+  /* -=S=- (sculpt, 12-12) The elastic mode (Elastic Snake Hook) moves every vertex of the nodes, as
+   * the CPU's (no radius test): every tile of them. (Its texture is not used, as on the CPU.) */
+  if (!(elastic ? grids_dab_tiles(sd,
+                                  object,
+                                  brush,
+                                  node_mask,
+                                  cache.location_symm,
+                                  std::numeric_limits<float>::max(),
+                                  false,
+                                  tiles) :
+                  grids_dab_tiles(sd, object, brush, node_mask, false, tiles)))
+  {
     return false;
+  }
+  KelvinletParams kelvinlet;
+  if (elastic) {
+    /* #calc_kelvinet_translation's parameters. */
+    BKE_kelvinlet_init_params(&kelvinlet, cache.radius, cache.bstrength, 1.0f, 0.4f);
   }
   if (!dispatch_brush(object, brush, tiles, grab_delta, Pass::SnakeHook, [&](Params &params) {
         params.strength = cache.bstrength;
+        if (elastic) {
+          params.elastic_type = 2;
+          const float values[7] = {kelvinlet.a,
+                                   kelvinlet.b,
+                                   kelvinlet.c,
+                                   kelvinlet.f,
+                                   kelvinlet.radius_scaled[0],
+                                   kelvinlet.radius_scaled[1],
+                                   kelvinlet.radius_scaled[2]};
+          for (int i = 0; i < 7; i++) {
+            params.kelvinlet[i] = values[i];
+          }
+        }
         if (brush.crease_pinch_factor != 0.5f) {
           /* #sculpt_project_v3_cache_init on the grab delta, #calc_pinch_influence. */
           const float len_sq = math::length_squared(grab_delta);

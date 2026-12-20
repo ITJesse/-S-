@@ -1134,6 +1134,12 @@ SHARIT_SOURCE_URL = SHARIT_PROJECT_URL
 # The maker's website (the user, 12-06): "-=S=- Website" opens it; the source code stays on GitHub.
 SHARIT_WEBSITE_URL = "https://www.arshlevon.com"
 SHARIT_ISSUES_URL = SHARIT_PROJECT_URL + "/issues"
+# The -=S=- guide (the user, 12-10): what is different from Blender, the icon map, gestures,
+# Pencil and controller, keyboard and mouse; kept in the source at doc/ipad/guide/.
+SHARIT_GUIDE_URL = SHARIT_PROJECT_URL + "/blob/main/doc/ipad/guide/README.md"
+# The -=S=- Discord server (the user, 12-16): testers asked for one; a permanent invite that lands
+# in #welcome.
+SHARIT_DISCORD_URL = "https://discord.gg/c8CR9DxADM"
 
 # SHARiT's donation page (Preferences > Donate): the project's Stripe Payment Link, opened in
 # Safari by wm.url_open. The only place it is kept; while it is empty the Donate button is greyed
@@ -1236,6 +1242,12 @@ class WM_OT_url_open_preset(Operator):
         (('SHARIT', iface_("-=S=- Website"),
           tip_("The app's website")),
          SHARIT_WEBSITE_URL),
+        (('SHARIT_GUIDE', iface_("-=S=- Guide"),
+          tip_("What is different from Blender, the icons, gestures, Pencil, controller and keyboard")),
+         SHARIT_GUIDE_URL),
+        (('SHARIT_DISCORD', iface_("-=S=- Discord"),
+          tip_("Join the -=S=- community on Discord: news, help, bug reports and ideas")),
+         SHARIT_DISCORD_URL),
         (('SHARIT_SOURCE', iface_("Source Code"),
           tip_("The complete source code, under the GNU GPL")),
          SHARIT_SOURCE_URL),
@@ -3692,6 +3704,7 @@ class WM_MT_splash(Menu):
 
             col2.operator("wm.url_open_preset", text="Blender Manual", icon='URL').type = 'MANUAL'
             col2.operator("wm.url_open_preset", text="-=S=- Website", icon='URL').type = 'SHARIT'
+            col2.operator("wm.url_open_preset", text="-=S=- Guide", icon='URL').type = 'SHARIT_GUIDE'
             col2.operator("wm.url_open_preset", text="Report a Bug", icon='URL').type = 'BUG'
 
         col_sep = layout.column()
@@ -3709,6 +3722,7 @@ class WM_MT_splash(Menu):
 
         col2 = split.column()
 
+        col2.operator("wm.url_open_preset", text="-=S=- Guide", icon='URL').type = 'SHARIT_GUIDE'
         col2.operator("wm.url_open_preset", text="What's New in Blender", icon='URL').type = 'RELEASE_NOTES'
         col2.operator("wm.url_open_preset", text="Source Code", icon='URL').type = 'SHARIT_SOURCE'
 
@@ -3769,6 +3783,7 @@ class WM_MT_splash_about(Menu):
         col.operator("wm.url_open_preset", text="Blender Credits", icon='URL').type = 'CREDITS'
         col.operator("wm.url_open_preset", text="What's New in Blender", icon='URL').type = 'RELEASE_NOTES'
         col.operator("wm.url_open_preset", text="-=S=- Website", icon='URL').type = 'SHARIT'
+        col.operator("wm.url_open_preset", text="-=S=- Guide", icon='URL').type = 'SHARIT_GUIDE'
 
 
 class WM_MT_region_toggle_pie(Menu):

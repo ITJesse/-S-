@@ -18,9 +18,35 @@
 #include "mtl_debug.hh"
 #include "mtl_index_buffer.hh"
 #include "mtl_memory.hh"
+#include "mtl_sharit_commit_seq.hh"
 #include "mtl_storage_buffer.hh"
+
+#include "BLI_sharit_switch.hh"
+
+/* -=S=- gp-present: direct reads on unified memory since the last call, by how they waited:
+ * for everything in flight (`GPU_finish`) or only for the commit that wrote the buffer. */
+static std::atomic<int> g_reads_full{0}, g_reads_narrow{0};
+/* And the time the main thread spent in those waits, in microseconds. */
+static std::atomic<int64_t> g_wait_us_full{0}, g_wait_us_narrow{0};
+extern "C" void GPU_ios_storagebuf_reads(int *r_full,
+                                         int *r_narrow,
+                                         double *r_full_ms,
+                                         double *r_narrow_ms)
+{
+  *r_full = g_reads_full.exchange(0);
+  *r_narrow = g_reads_narrow.exchange(0);
+  *r_full_ms = double(g_wait_us_full.exchange(0)) / 1000.0;
+  *r_narrow_ms = double(g_wait_us_narrow.exchange(0)) / 1000.0;
+}
+/* And how often the commits' numbering (re)started (the switch turned on) and was made clean by a
+ * full wait (`mtl_sharit_commit_seq.hh`). */
+extern "C" void GPU_ios_storagebuf_numbering(int *r_starts, int *r_cleans)
+{
+  blender::gpu::sharit_commit_seq::take_counts(r_starts, r_cleans);
+}
 #include "mtl_uniform_buffer.hh"
 #include "mtl_vertex_buffer.hh"
+#include <atomic>
 #include <cstdio>
 
 namespace blender::gpu {
@@ -391,7 +417,16 @@ void MTLStorageBuf::async_flush_to_host()
   ctx->flush();
 #else
   /* No managed storage mode on this platform: all buffers are host-visible (see above). */
-  (void)ctx;
+  /* -=S=- gp-present (12-10), `gp_storagebuf_wait` (on by default): the work so far committed
+   * now (as the managed path above does), and the newest commit remembered, so #read waits for
+   * that work only, not for everything in flight (`GPU_finish`). No event is encoded. */
+  if (sharit::switch_on("gp_storagebuf_wait", true)) {
+    ctx->flush();
+    host_read_commit_ = sharit_commit_seq::last_committed();
+  }
+  else {
+    (void)ctx;
+  }
 #endif
 }
 
@@ -456,9 +491,38 @@ void MTLStorageBuf::read(void *data)
         BLI_time_sleep_ms(1);
       }
     }
+    else if (host_read_commit_ != 0 && sharit::switch_on("gp_storagebuf_wait", true) &&
+             sharit_commit_seq::clean() &&
+             sharit_commit_seq::last_committed() >= host_read_commit_)
+    {
+      /* -=S=- gp-present, `gp_storagebuf_wait`: only the commits up to the one that held the
+       * write (all done already for a buffer read frames later). A second at most, then as
+       * Blender does. */
+      const double wait_start = BLI_time_now_seconds();
+      const double limit = wait_start + 1.0;
+      while (!sharit_commit_seq::done(host_read_commit_)) {
+        if (BLI_time_now_seconds() > limit) {
+          GPU_finish();
+          break;
+        }
+        BLI_time_sleep_ms(1);
+      }
+      /* One flush, one read: a later read without a flush of its own waits as Blender does. */
+      host_read_commit_ = 0;
+      g_reads_narrow++;
+      g_wait_us_narrow += int64_t((BLI_time_now_seconds() - wait_start) * 1e6);
+    }
     else {
       /* In the case of unified memory. Wait for all pending operation. */
+      const double wait_start = BLI_time_now_seconds();
       GPU_finish();
+      g_reads_full++;
+      g_wait_us_full += int64_t((BLI_time_now_seconds() - wait_start) * 1e6);
+      if (host_read_commit_ != 0) {
+        /* -=S=- gp-present: the switch on, a full wait: the commits from before it are done. */
+        sharit_commit_seq::mark_clean();
+        host_read_commit_ = 0;
+      }
     }
 
 #if MTL_BACKEND_SUPPORTS_MANAGED_BUFFERS

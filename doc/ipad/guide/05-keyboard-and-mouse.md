@@ -15,8 +15,9 @@ Connect any keyboard (Magic Keyboard, Smart Keyboard, a Bluetooth or USB keyboar
 | **Native controls** | In Touch, a shortcut opens the native control a tap would: Shift-A the native Add menu, Z the shading pie, F3 the native search. Esc closes it |
 | **Text fields, menus, sheets** | While one is open, it keeps the keys |
 | **Number fields** | With a keyboard attached, a tap opens a text field instead of the number pad |
-| **The puck** | Stays on screen with a keyboard attached from beta 1.05 (in 1.04 a keyboard hid it) |
+| **The puck** | <mark>Stays on screen with a keyboard attached since beta 1.05 (in 1.04 a keyboard hid it)</mark> |
 | **Keyboard layouts** | Letters follow your layout (a German Z is Z); digits by position |
+| **Shift or Ctrl with a Pencil squeeze** | <mark>Hold the keyboard's Shift and squeeze the Apple Pencil Pro for Blender's middle button, or Ctrl for its right button (see [chapter 4](04-pencil-and-controller.md)) (1.05)</mark> |
 | **Changing shortcuts** | Preferences > Keymap is hidden in Touch. Switch to the Desktop style to edit keys there |
 
 > **No Esc key?** The Magic Keyboard for iPad has none. In iPadOS Settings > General > Keyboard > Hardware Keyboard > Modifier Keys, map Caps Lock (or Globe) to Escape. Also: the bar's Cancel button and a two-finger tap cancel a running tool.
@@ -45,7 +46,7 @@ All of these are Blender's own and work unchanged. Where Ctrl is shown, Command 
 | <kbd>Ctrl Z</kbd> / <kbd>Shift Ctrl Z</kbd> | Undo / redo |
 | <kbd>Ctrl S</kbd>, <kbd>Ctrl O</kbd>, <kbd>Ctrl N</kbd> | Save, open, new (native sheets in Touch) |
 | <kbd>F3</kbd> | Menu search |
-| <kbd>F2</kbd> | Rename the active item |
+| <kbd>F2</kbd> | <mark>Rename the active item (a native sheet in Touch, 1.05)</mark> |
 | <kbd>F9</kbd> | Adjust Last Operation |
 | <kbd>Ctrl Space</kbd> | Maximize the area |
 | <kbd>Space</kbd> | Play / stop |
@@ -192,6 +193,8 @@ All of these are Blender's own and work unchanged. Where Ctrl is shown, Command 
 | You want | Do this now |
 |---|---|
 | **Right click** (context menu) | Click and hold about half a second. Or, with the Pencil, hover over a menu row and squeeze. In Desktop, double tap the Pencil's side |
+| **Right click** with the Apple Pencil Pro | <mark>Hold Ctrl (keyboard, puck or controller) and squeeze: Blender's right button where the tip hovers, in every style (1.05)</mark> |
+| **Middle click or middle-drag** with the Apple Pencil Pro | <mark>Hold Shift and squeeze; keep squeezing and move the hovering tip for a middle drag (orbit, pan). A quick squeeze is a middle click (1.05)</mark> |
 | **Middle-drag to orbit** | Pencil mode or Desktop: a plain click-drag orbits. Touch mode: the puck's stick or a controller's stick, the navigation gizmo (Gizmos popover), or the number pad's 2, 4, 6, 8 and the view pie (<kbd>\`</kbd>) |
 | **Shift + middle-drag to pan** | Two fingers on the glass, or <kbd>Ctrl</kbd> + number pad 2, 4, 6, 8 |
 | **Wheel to zoom** | Pinch on the glass or the trackpad, number pad <kbd>+</kbd> / <kbd>−</kbd>; <kbd>Home</kbd> or number pad <kbd>.</kbd> to frame; a controller's Options/Minus frames |

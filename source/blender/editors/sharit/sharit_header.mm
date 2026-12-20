@@ -24,6 +24,7 @@
 #include <map>
 #include <string>
 #include <sys/stat.h>
+#include <tuple>
 #include <vector>
 
 #include "BKE_action.hh"
@@ -214,6 +215,14 @@ static constexpr CGFloat k_id_max = 220.0;
   std::string _set;
   std::vector<SHHeaderItem> _items;
   NSMutableArray<SKGlassView *> *_groups;
+  /** -=S=- (interface, 12-19) The titled buttons (#sk_titled) with their widest, and the width
+   * constraints that fold some of them to their icon (#foldTitlesToFit:gap:). */
+  std::vector<std::pair<SKButton *, CGFloat>> _titled;
+  NSMapTable<SKButton *, NSLayoutConstraint *> *_folds;
+  /** -=S=- (interface, 12-19, the master's word) The data-block pickers ("id", as the Scene's
+   * `template_ID`, and "search"): these fold first, so the view type keeps its name (it names the
+   * editor) while folding them is enough. */
+  NSHashTable<SKButton *> *_fold_first;
   /** Its editor and that editor's main region, by name (F2): found again at each use. */
   keys::Place _place;
 }
@@ -250,6 +259,8 @@ static constexpr CGFloat k_id_max = 220.0;
       s.translatesAutoresizingMaskIntoConstraints = NO;
     }
     _groups = [NSMutableArray array];
+    _folds = [NSMapTable weakToStrongObjectsMapTable];
+    _fold_first = [NSHashTable weakObjectsHashTable];
   }
   return self;
 }
@@ -302,6 +313,7 @@ static void fix_size(UIView *v, const CGFloat w, const CGFloat h)
   [b.widthAnchor constraintGreaterThanOrEqualToConstant:k_item].active = YES;
   [b setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
                                      forAxis:UILayoutConstraintAxisHorizontal];
+  _titled.emplace_back(b, max_width);
   return b;
 }
 
@@ -917,6 +929,7 @@ static void image_layer_set(bContext *C, const int which, const int value)
     item.button = [self sk_titled:@"BLANK1" name:@"New" maxWidth:k_id_max action:^(SKButton *b) {
       [weak_self sk_idPicker:s row:r from:b];
     }];
+    [_fold_first addObject:item.button];
     [row addArrangedSubview:item.button];
     if (!rd.id_open.empty()) {
       const std::string op = rd.id_open;
@@ -930,6 +943,7 @@ static void image_layer_set(bContext *C, const int which, const int value)
     item.button = [self sk_titled:ns(rd.icon) name:name maxWidth:180.0 action:^(SKButton *b) {
       [weak_self sk_idPicker:s row:r from:b];
     }];
+    [_fold_first addObject:item.button];
     return item.button;
   }
   if (kind == "menus") {
@@ -1071,6 +1085,9 @@ static void image_layer_set(bContext *C, const int which, const int value)
   }
   [_groups removeAllObjects];
   _items.clear();
+  _titled.clear();
+  [_folds removeAllObjects];
+  [_fold_first removeAllObjects];
   _desc = desc;
   for (int s = 0; s < int(desc->sections.size()); s++) {
     const SectionDesc &sd = desc->sections[s];
@@ -1224,6 +1241,15 @@ static void refresh_toggle(bContext *C,
         set_dim(item.enum_button, on, true);
       }
       set_dim(item.chevron, on, true);
+      /* -=S=- (interface, 12-15) A panel Blender gives no label (the Sequencer's snapping) is
+       * named after its switch ("Use Snapping Options"), not a bare "Options" among others. */
+      if ([item.chevron.accessibilityLabel isEqualToString:@"Options"] &&
+          item.toggle.accessibilityLabel.length > 0)
+      {
+        NSString *named = [item.toggle.accessibilityLabel stringByAppendingString:@" Options"];
+        item.chevron.accessibilityLabel = named;
+        item.chevron.tooltip = named;
+      }
     }
     return YES;
   }
@@ -1450,6 +1476,73 @@ static void refresh_toggle(bContext *C,
 /* -------------------------------------------------------------------- */
 /** \name Development
  * \{ */
+
+static bool header_shown(UIView *v, UIView *top)
+{
+  for (; v && v != top; v = v.superview) {
+    if (v.hidden) {
+      return false;
+    }
+  }
+  return v != nil;
+}
+
+static CGFloat stack_least(UIStackView *s)
+{
+  for (UIView *v in s.arrangedSubviews) {
+    if (!v.hidden) {
+      return [s systemLayoutSizeFittingSize:UILayoutFittingCompressedSize].width;
+    }
+  }
+  return -1.0; /* (Nothing shows: no gap for it either.) */
+}
+
+- (BOOL)foldTitlesToFit:(CGFloat)room gap:(CGFloat)gap
+{
+  /* The groups' width now (a folded button at its icon, the others whole) and, per shown titled
+   * button with an icon, what its name adds to its icon shown whole. */
+  const CGFloat lead = stack_least(_leading), trail = stack_least(_trailing);
+  CGFloat need = MAX(lead, 0.0) + MAX(trail, 0.0) + ((lead >= 0.0 && trail >= 0.0) ? gap : 0.0);
+  std::vector<std::tuple<bool, CGFloat, SKButton *>> names;
+  for (const auto &[b, widest] : _titled) {
+    const bool icon = b.icon.length && ![b.icon isEqualToString:@"BLANK1"];
+    const bool shown = header_shown(b, _leading) || header_shown(b, _trailing);
+    const CGFloat whole = MIN(widest, ceil(b.intrinsicContentSize.width));
+    NSLayoutConstraint *fold = [_folds objectForKey:b];
+    if (fold && (!icon || !shown || b.title.length == 0)) {
+      fold.active = NO;
+      [_folds removeObjectForKey:b];
+      fold = nil;
+    }
+    if (icon && shown && b.title.length && whole > k_item + 0.5) {
+      if (fold) {
+        need += whole - k_item; /* (As if shown whole: decided again below.) */
+      }
+      names.emplace_back([_fold_first containsObject:b], whole - k_item, b);
+    }
+  }
+  /* The data-block pickers first, then the widest first. */
+  std::stable_sort(names.begin(), names.end(), [](const auto &x, const auto &y) {
+    return std::get<0>(x) != std::get<0>(y) ? std::get<0>(x) : std::get<1>(x) > std::get<1>(y);
+  });
+  for (const auto &[first, adds, b] : names) {
+    const bool fold_it = need > room + 0.5;
+    NSLayoutConstraint *fold = [_folds objectForKey:b];
+    if (fold_it) {
+      need -= adds;
+      if (fold == nil) {
+        fold = [b.widthAnchor constraintEqualToConstant:k_item];
+        [_folds setObject:fold forKey:b];
+      }
+      fold.active = YES;
+    }
+    else if (fold) {
+      fold.active = NO;
+      [_folds removeObjectForKey:b];
+    }
+  }
+  return need <= room + 0.5;
+}
 
 - (NSString *)checkSummary
 {

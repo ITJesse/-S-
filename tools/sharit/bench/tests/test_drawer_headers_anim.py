@@ -107,8 +107,13 @@ def test_the_action_pickers_new_gives_the_object_an_action(b):
          "bpy.context.view_layer.objects.active = bpy.data.objects['Cube']\n"
          "result = bpy.data.objects['Cube'].animation_data")
     _native(b, "Action Editor")
-    new = b.wait_for(timeout=5.0, text="New", cls="SKButton", inside=b.one(ident=BAR))
-    b.tap(new)
+    # (The empty picker shows "New"; VoiceOver reads which kind, "New Action", once the picker
+    # is bound to the animation data that is not there yet: interface, 12-15.)
+    b.wait_until(lambda: [v for v in b.find(cls="SKButton", inside=b.one(ident=BAR))
+                          if v.text in ("New", "New Action")],
+                 timeout=5.0, what="the Action picker's New")
+    b.tap([v for v in b.find(cls="SKButton", inside=b.one(ident=BAR))
+           if v.text in ("New", "New Action")][0])
     b.tap(b.wait_at_rest(text="New", cls=ROW))
     action = "_o = bpy.data.objects['Cube']\n" \
              "result = _o.animation_data.action.name if _o.animation_data and _o.animation_data.action else None"

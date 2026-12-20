@@ -261,6 +261,10 @@ IO_REPORT = os.path.normpath(os.path.join(IO_TESTS, "..", "..", "python", "modul
 
 SUITE_OPEN = "bpy.ops.wm.open_mainfile(filepath=%r, load_ui=False)\nresult = len(bpy.data.objects)"
 
+SUITE_LOAD_UI_BACK = ("_path = %r\n"
+                      "bpy.ops.wm.save_as_mainfile(filepath=_path, copy=True)\n"
+                      "bpy.ops.wm.open_mainfile(filepath=_path, load_ui=True)\n")
+
 SUITE_RUN = (
     "import pathlib, sys\n"
     "if %(out)r not in sys.path:\n"
@@ -302,32 +306,42 @@ def _blenders_import_test(b, fmt, op, title, fixed):
     names = sorted(n for n in os.listdir(src) if n.endswith("." + fmt))
     assert names, "no %s files in %s" % (fmt, src)
     faults = []
-    for name in names:
-        params = {}
-        params_path = os.path.join(src, os.path.splitext(name)[0] + ".json")
-        if os.path.exists(params_path):
-            with open(params_path, encoding="utf-8") as f:
-                params = json.load(f)
-        params = dict(fixed, **params)
-        path = os.path.join(folder, name)
-        try:
-            assert b.py(SUITE_OPEN % empty, timeout=60.0, window=False) == 0, "empty.blend not empty"
-            got = b.py(SUITE_RUN % {"out": out, "title": title, "dir": folder, "op": op,
-                                    "path": path, "params": params, "name": name}, timeout=120.0)
-        except Exception as ex:
-            raise AssertionError("%s: the app failed on it (%d of %d; "
-                                 "before it: %d differed): %s" % (name, names.index(name) + 1,
-                                                                  len(names), len(faults), ex))
-        ref_path = os.path.join(src, "reference", os.path.splitext(name)[0] + ".txt")
-        ref = ""
-        if os.path.exists(ref_path):
-            with open(ref_path, encoding="utf-8") as f:
-                ref = f.read().replace("\r\n", "\n")
-        if got != ref:
-            diff = [l for l in difflib.unified_diff(ref.splitlines(), got.splitlines(), "reference",
-                                                    "the app", n=0, lineterm="")
-                    if not l.startswith(("---", "+++", "@@"))]
-            faults.append("%s: %s" % (name, " | ".join(diff[:4])))
+    try:
+        for name in names:
+            params = {}
+            params_path = os.path.join(src, os.path.splitext(name)[0] + ".json")
+            if os.path.exists(params_path):
+                with open(params_path, encoding="utf-8") as f:
+                    params = json.load(f)
+            params = dict(fixed, **params)
+            path = os.path.join(folder, name)
+            try:
+                assert b.py(SUITE_OPEN % empty, timeout=60.0, window=False) == 0, "empty.blend not empty"
+                got = b.py(SUITE_RUN % {"out": out, "title": title, "dir": folder, "op": op,
+                                        "path": path, "params": params, "name": name}, timeout=120.0)
+            except Exception as ex:
+                raise AssertionError("%s: the app failed on it (%d of %d; "
+                                     "before it: %d differed): %s" % (name, names.index(name) + 1,
+                                                                      len(names), len(faults), ex))
+            ref_path = os.path.join(src, "reference", os.path.splitext(name)[0] + ".txt")
+            ref = ""
+            if os.path.exists(ref_path):
+                with open(ref_path, encoding="utf-8") as f:
+                    ref = f.read().replace("\r\n", "\n")
+            if got != ref:
+                diff = [l for l in difflib.unified_diff(ref.splitlines(), got.splitlines(), "reference",
+                                                        "the app", n=0, lineterm="")
+                        if not l.startswith(("---", "+++", "@@"))]
+                faults.append("%s: %s" % (name, " | ".join(diff[:4])))
+    finally:
+        # -=S=- (usd, 12-14) Load UI back on. `open_mainfile(load_ui=False)` sets Blender's
+        # `G_FILE_NO_UI`, and Blender keeps it for the next load ("Re-use last loaded setting",
+        # `wm_files.cc`); `read_homefile(use_factory_startup=True)`, the bench's reset, does not
+        # clear it. Left off, every later reset loaded its file's data and kept the interface of
+        # the test before (run 85: the Material tab, in section_states' first step). What is open
+        # is saved as a copy and opened with its interface: the same data, the same interface.
+        b.py(SUITE_LOAD_UI_BACK % os.path.join(root, "load_ui_back.blend"), timeout=60.0,
+             window=False)
     return names, faults
 
 

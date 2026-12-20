@@ -56,6 +56,9 @@
 #include "ED_outliner.hh"
 #include "ED_scene.hh"
 #include "ED_screen.hh"
+#ifdef WITH_APPLE_CROSSPLATFORM
+#  include "ED_sharit_frame.hh" /* -=S=- (editors, 12-15): Manage Unused Data left out of Touch. */
+#endif
 #include "ED_select_utils.hh"
 
 #include "WM_api.hh"
@@ -2779,6 +2782,19 @@ static wmOperatorStatus outliner_orphans_manage_invoke(bContext *C,
   return OPERATOR_CANCELLED;
 }
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+/* -=S=- (editors, 12-15) Manage Unused Data: its window is Blender-drawn; left out of Touch for
+ * 1.05 (ED_sharit_frame.hh). Desktop style as before (no poll of its own). */
+static bool outliner_orphans_manage_poll(bContext *C)
+{
+  if (ed::sharit::touch_left_out_now()) {
+    CTX_wm_operator_poll_msg_set(C, ed::sharit::touch_left_out_message);
+    return false;
+  }
+  return true;
+}
+#endif
+
 void OUTLINER_OT_orphans_manage(wmOperatorType *ot)
 {
   /* identifiers */
@@ -2788,6 +2804,9 @@ void OUTLINER_OT_orphans_manage(wmOperatorType *ot)
 
   /* callbacks */
   ot->invoke = outliner_orphans_manage_invoke;
+#ifdef WITH_APPLE_CROSSPLATFORM
+  ot->poll = outliner_orphans_manage_poll;
+#endif
 
   /* flags */
   ot->flag = OPTYPE_REGISTER;

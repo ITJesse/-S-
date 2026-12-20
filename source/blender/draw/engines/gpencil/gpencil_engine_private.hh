@@ -26,6 +26,7 @@
 #include "gpencil_defines.hh"
 #include "gpencil_shader.hh"
 #include "gpencil_shader_shared.hh"
+#include "sharit_gp_kept_canvas.hh" /* -=S=- */
 
 namespace blender {
 
@@ -101,6 +102,9 @@ struct tLayer {
   ::std::unique_ptr<PassSimple> geom_ps;
   /** Blend pass to composite onto the target buffer (blends modes). NULL if not needed. */
   ::std::unique_ptr<PassSimple> blend_ps;
+  /** -=S=- (`gp_kept_canvas`): the stroke being drawn, in a pass of its own (the same state and
+   * bindings as #geom_ps), drawn right after #geom_ps. NULL when it is drawn in #geom_ps. */
+  ::std::unique_ptr<PassSimple> sharit_stroke_ps;
   /** Layer id of the mask. */
   BLI_bitmap *mask_bits;
   BLI_bitmap *mask_invert_bits;
@@ -325,6 +329,20 @@ struct Instance final : public DrawEngine {
   /* Force 3D depth rendering. */
   bool force_stroke_order_3d;
 
+  /* -=S=- (12-11, switch `gp_kept_canvas`, `sharit_gp_kept_canvas.hh`). */
+  KeptCanvas sharit_kept_;
+  /** This sync's key of everything the draws of the kept part read. */
+  Vector<uint64_t> sharit_kept_key_;
+  /** The layer whose #tLayer::sharit_stroke_ps holds the stroke (its object's last), or null. */
+  tLayer *sharit_kept_layer_ = nullptr;
+  tObject *sharit_kept_ob_ = nullptr;
+  /** Set by #object_sync_do for #grease_pencil_layer_cache_add: the stroke's layer is next. */
+  bool sharit_kept_next_layer_ = false;
+  /** Why this sync cannot keep (a counter's name), or null. */
+  const char *sharit_kept_refusal_ = nullptr;
+  /** This frame: 0 Blender's path, 1 draw and keep, 2 draw from the kept frame-buffer. */
+  int sharit_kept_mode_ = 0;
+
   ~Instance() final
   {
     BLI_memblock_destroy(gp_light_pool, light_pool_free);
@@ -371,6 +389,8 @@ struct Instance final : public DrawEngine {
 
   void draw_mask(View &view, tObject *ob, tLayer *layer);
   void draw_object(View &view, tObject *ob);
+  /** -=S=- (`gp_kept_canvas`): this frame's #sharit_kept_mode_. */
+  void sharit_kept_decide(const std::array<double4, 2> &clear_cols);
 
   void antialiasing_init();
   void antialiasing_draw(Manager &manager);

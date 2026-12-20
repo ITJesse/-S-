@@ -679,3 +679,175 @@ def test_a_reset_of_the_audio_services_opens_the_sound_device_again(b):
     finally:
         _stop_if_playing(b)
         _drop_notes(b)
+
+
+# --- A5: Preferences > System > Sound lists what the iPad has ------------------------------------
+#
+# From the manual, Preferences > System > Sound (`editors/preferences/system.rst`): "Audio Device:
+# sets the audio engine to use to process and output audio" (None, CoreAudio, OpenAL ...);
+# "Channels"; "Mixing Buffer: sets the number of samples used by the audio mixing buffer"; "Sample
+# Rate: sets the audio sampling rate"; "Sample Format". These are what Blender mixes at; -=S=-
+# shows under them an Output group: what the iPad's output is now (the audio session's route, and
+# the hardware's rate, buffer and channels), which the output unit converts Blender's mix to
+# (`sharit_audio_output.mm`). OpenAL is not offered on the iPad (the master, 12-08:
+# `BKE_sound_device_hidden`), and a preference saved with it opens CoreAudio.
+
+import prefs_steps as prefs  # noqa: E402
+
+SYSTEM = "bpy.context.preferences.system"
+# (Blender makes the device list while it runs, `rna_userdef_audio_device_itemf`: read from the
+# error that names the valid values, as in the first test.)
+DEVICE_ITEMS = ("p = bpy.context.preferences.system\n"
+                "try:\n"
+                "    p.audio_device = '_no_such_device_'\n"
+                "    result = []\n"
+                "except TypeError as e:\n"
+                "    result = eval(str(e)[str(e).index(' not found in ') + 14:])\n"
+                "    result = list(result) if isinstance(result, tuple) else [result]\n")
+OUTPUT = "import _sharit_frame\nresult = _sharit_frame.audio_output()"
+ROWS = ("device", "rate", "buffer", "channels")
+
+
+def _flat(items):
+    out = []
+    for item in items:
+        out += _flat(item["children"]) if item.get("children") else [item]
+    return out
+
+
+def _open_sound(b):
+    """Preferences (the native sheet) > System, its Sound panel opened by a tap on its header (it
+    starts closed, as in Blender)."""
+    prefs.open_native(b)
+    prefs.show_section(b, "System")
+    scroller = b.first(cls="SKScrollView", inside=b.one(ident=prefs.DETAIL))
+    b.tap(b.scroll_to(scroller, text="Sound", cls="SKSectionHeader"), settle=0.8)
+    return scroller
+
+
+def _expected_rows(output):
+    """The Output group's values in the user's terms, from the audio session's own values."""
+    name, rate, io_seconds, channels = output
+    return {"device": name,
+            "rate": "%g kHz" % (round(rate / 100.0) / 10.0),
+            "buffer": "%.1f ms" % (io_seconds * 1000.0),
+            "channels": {1: "Mono", 2: "Stereo"}.get(channels, str(channels))}
+
+
+def _rows(b, scroller):
+    b.scroll_to(scroller, ident="prefs.sound.channels")
+    # (Each value as VoiceOver says it after its row's label: the value label's accessibility
+    # value; its accessibility label is the row's.)
+    return {k: next((v.get("v") for v in b.find(ident="prefs.sound." + k, shown=False)), None)
+            for k in ROWS}
+
+
+def test_sound_preferences_list_the_devices_and_show_the_ipads_output(b):
+    """Preferences > System > Sound: Audio Device offers CoreAudio and None, no OpenAL (the same
+    as Blender's own list; two choices, drawn as segments), CoreAudio chosen; Blender's settings show their values; under them
+    the Output group, read-only rows (a label and a value, no control) of what the iPad has now, as
+    the audio session says: the device it plays on, the sample rate in kHz, the buffer in ms and
+    the channels (Mono, Stereo or a count)."""
+    output = b.py(OUTPUT)
+    assert output and output[0] and output[1] > 0 and output[3] > 0, output
+    scroller = _open_sound(b)
+    try:
+        # (Two choices: the panel draws them as segments, as Blender's expanded enum.)
+        device = b.scroll_to(scroller, text="CoreAudio")
+        assert device, "Audio Device shows no CoreAudio"
+        # (Each segment is an `SKSegmentView` of its own, "1 of 2": its siblings are the rest.)
+        segment = b.find(cls="SKSegmentView", text="CoreAudio", shown=False)
+        assert segment, "Audio Device isn't a segmented control: %r" % device
+        assert segment[0].get("sel") and segment[0].get("v") == "1 of 2", segment[0]
+        titles = [v.text for v in b.find(cls="SKSegmentView", shown=False)
+                  if v.get("p") == segment[0].get("p")]
+        assert titles == ["CoreAudio", "None"], titles
+        assert titles == b.py(DEVICE_ITEMS), (titles, b.py(DEVICE_ITEMS))
+        assert b.py("result = %s.audio_device" % SYSTEM) == "CoreAudio"
+        for value in ("Stereo", "2048 Samples", "48 kHz", "32-bit Float"):
+            assert b.scroll_to(scroller, text=value), "Sound shows no %s" % value
+        heading = b.scroll_to(scroller, ident="prefs.sound.heading")
+        assert heading and heading.text == "Output", heading
+        rows = _rows(b, scroller)
+        assert rows == _expected_rows(b.py(OUTPUT)), (rows, output)
+        labels = {k: b.one(ident="prefs.sound." + k).get("l") for k in ROWS}
+        assert labels == {"device": "Device", "rate": "Sample Rate", "buffer": "Buffer",
+                          "channels": "Channels"}, labels
+        # (Read-only: the value is the kit's label, which takes no touch; no field, switch or menu.)
+        for k in ROWS:
+            value = b.one(ident="prefs.sound." + k)
+            assert value.cls == "SKLabel" and value.get("ui") == 0, (k, value)
+    finally:
+        prefs.close_native(b)
+
+
+def test_the_output_rows_follow_a_route_change(b):
+    """A route change (the system's notification, as when headphones go in, posted by the bench):
+    the Output rows still show what the audio session says after it. (The bench's route stays the
+    Mac's own, so its values don't change: this shows the rows survive a route change and match
+    the session; that the notification itself redraws them is read in `sharit_audio_output.mm`,
+    and the once-a-second look would catch a change it missed.)"""
+    scroller = _open_sound(b)
+    try:
+        assert _rows(b, scroller) == _expected_rows(b.py(OUTPUT))
+        # (A new device available: playback goes on, nothing stops.)
+        b.py("import _sharit_frame\n_sharit_frame.audio_post(3, 1)\nresult = None")
+        b.wait_until(lambda: _rows(b, scroller) == _expected_rows(b.py(OUTPUT)), timeout=2.0,
+                     what="the Output rows after the route change")
+    finally:
+        prefs.close_native(b)
+
+
+def test_a_sample_rate_picked_in_sound_opens_the_device_at_it(b):
+    """Sample Rate's menu lists Blender's rates; 44.1 kHz picked there is the preference, and
+    Blender's sound device runs at it (the output unit converts to the hardware's rate, which the
+    Output group keeps showing); 48 kHz picked puts it back."""
+    scroller = _open_sound(b)
+    try:
+        rate = b.scroll_to(scroller, text="48 kHz")
+        titles = [i["title"] for i in _flat(b.system_menu(rate))]
+        assert titles == ["44.1 kHz", "48 kHz", "96 kHz", "192 kHz"], titles
+        b.system_menu(rate, pick="44.1 kHz")
+        b.wait_until(lambda: b.py("result = %s.audio_sample_rate" % SYSTEM) == "RATE_44100",
+                     what="the preference at 44.1 kHz")
+        b.wait_until(lambda: _sound(b)["device_rate"] == 44100.0, timeout=5.0,
+                     what="Blender's sound device at 44.1 kHz (%r)" % _sound(b)["device_rate"])
+        assert b.scroll_to(scroller, text="44.1 kHz"), "the row still says 48 kHz"
+        assert _rows(b, scroller) == _expected_rows(b.py(OUTPUT))
+        b.system_menu(b.scroll_to(scroller, text="44.1 kHz"), pick="48 kHz")
+        b.wait_until(lambda: b.py("result = %s.audio_sample_rate" % SYSTEM) == "RATE_48000",
+                     what="the preference back at 48 kHz")
+        b.wait_until(lambda: _sound(b)["device_rate"] == 48000.0, timeout=5.0,
+                     what="Blender's sound device back at 48 kHz (%r)" % _sound(b)["device_rate"])
+    finally:
+        b.py("%s.audio_sample_rate = 'RATE_48000'\nresult = None" % SYSTEM)
+        prefs.close_native(b)
+
+
+def test_a_preference_saved_with_openal_opens_coreaudio(b):
+    """A preference saved with OpenAL (an older one, or carried from a desktop: the device's index
+    in the preference file, put there by the bench): when Blender opens its sound device (as at
+    start, or when a sound setting changes), it opens CoreAudio, not OpenAL and not None; the
+    preference then says CoreAudio, and sound plays, in stereo at the chosen rate (OpenAL would be
+    mono at 44.1 kHz)."""
+    try:
+        index = b.py("import _sharit_frame\nresult = _sharit_frame.audio_device_saved('OpenAL')")
+        assert index > 0, index
+        b.py("%s.audio_channels = 'STEREO'\nresult = None" % SYSTEM)  # (opens the device again)
+        assert b.py("result = %s.audio_device" % SYSTEM) == "CoreAudio"
+        state = _sound(b)
+        assert [state["device_name"], state["device_rate"], state["device_channels"]] == \
+            ["CoreAudio", 48000.0, 2], state
+        b.py("import aud\n"
+             "d = aud.Device()\n"
+             "h = d.play(aud.Sound.sine(440.0, d.rate).limit(0.0, 3.0))\n"
+             "h.volume = 0.0\n"
+             f"{_KEEP}['_sharit_sound_test'] = h\n"
+             "result = None")
+        b.wait_until(lambda: b.py(f"result = {_KEEP}['_sharit_sound_test'].position") > 0.5,
+                     timeout=10.0, what="the sound playing")
+    finally:
+        b.py(f"h = {_KEEP}.pop('_sharit_sound_test', None)\n"
+             "if h is not None:\n"
+             "    h.stop()\n"
+             "%s.audio_device = 'CoreAudio'\nresult = None" % SYSTEM)

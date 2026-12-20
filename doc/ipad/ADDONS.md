@@ -41,9 +41,10 @@ Blender draws it. An add-on's panels are reached like this:
   Any it can't read are named in an **Add-ons** section at the end of the tab: tap **Show in
   Blender's Layout** to see that tab as Blender draws it, every add-on panel included. **Back to
   Touch's Layout** at the top returns.
-- **Sidebar tabs.** Each tab an add-on adds to the 3D view's sidebar is a button in the dock, with
-  the tab's name. Tap it: when every panel of the tab can be read, they show in the dock as native
-  sections; otherwise Blender's sidebar opens on that tab. Tap it again to close it.
+- **Sidebar tabs.** Since beta 1.05 the tabs an add-on adds to an editor's sidebar are in that
+  editor's sidebar, not in the dock. In the 3D view's sidebar they are in the **More** menu at the
+  end of the tab row. In the other editors' native sidebars, a panel -=S=- can't read whole is
+  left out of Touch; the Desktop style shows it.
 - **Popovers and popups.** The popovers an add-on's panels open, and the popups its operators
   open, show as native popovers where they can be read.
 - **Menus.** Entries an add-on adds to menus (Add, File > Import and Export, the 3D view's menus,
@@ -69,7 +70,7 @@ are read with each beta.
 
 [Fast64](https://github.com/Fast-64/fast64/releases) 2.6.1 installs from its release `.zip` with
 **Install from Disk...**, switches on without errors, and shows its SM64 and Fast64 tabs in the
-dock and its panels in Properties. Its sidebar tabs and most of its Properties panels show as
+3D view sidebar's More menu and its panels in Properties. Its sidebar tabs and most of its Properties panels show as
 native controls.
 
 ## If something goes wrong

@@ -123,11 +123,16 @@ def test_a_tap_on_the_frame_strip_sets_that_frame(b):
     """A tap three quarters along the strip sets a frame there (Blender's view spans about the
     scene's range), and a tap near the start a frame near the start."""
     _timeline(b)
-    x, y, w, h = b.one(cls="SHFrameStripView").visible
+    # -=S=- (editors, 12-18) The strip's place read once it is at rest, before each tap: the
+    # drawer opens with an animation, and a place read during it put the second tap further
+    # right (once in three on copy 2: "a frame near the start (51)").
+    x, y, w, h = b.wait_at_rest(cls="SHFrameStripView").visible
     b.tap((x + 0.75 * w, y + h / 2.0))
     b.wait_until(lambda: 150 <= b.py(FRAME) <= 230, what="a frame three quarters along (%r)" % b.py(FRAME))
+    x, y, w, h = b.wait_at_rest(cls="SHFrameStripView").visible
     b.tap((x + 0.1 * w, y + h / 2.0))
-    b.wait_until(lambda: 1 <= b.py(FRAME) <= 45, what="a frame near the start (%r)" % b.py(FRAME))
+    b.wait_until(lambda: 1 <= b.py(FRAME) <= 45, what="a frame near the start (%r, the strip %r)" % (
+        b.py(FRAME), b.one(cls="SHFrameStripView").visible))
 
 
 def test_the_keyframe_jumps_go_to_the_keys(b):

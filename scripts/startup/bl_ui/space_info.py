@@ -71,25 +71,32 @@ class INFO_MT_area(Menu):
     def draw(self, context):
         layout = self.layout
 
+        # -=S=- (editors, 12-15, the user's decision of that day) Left out of Touch for 1.05:
+        # the two Splits, Duplicate Area into New Window and Close Area (Touch lays out its own
+        # areas; the operators refuse there too, `ED_sharit_frame.hh`). Desktop keeps them.
+        touch = context.preferences.view.interface_style == 'TOUCH'
+
         if context.space_data.type == 'VIEW_3D':
             layout.operator("screen.region_quadview")
             layout.separator()
 
-        layout.operator("screen.area_split", icon='SPLIT_HORIZONTAL', text="Horizontal Split").direction = 'HORIZONTAL'
-        layout.operator("screen.area_split", icon='SPLIT_VERTICAL', text="Vertical Split").direction = 'VERTICAL'
+        if not touch:
+            layout.operator("screen.area_split", icon='SPLIT_HORIZONTAL', text="Horizontal Split").direction = 'HORIZONTAL'
+            layout.operator("screen.area_split", icon='SPLIT_VERTICAL', text="Vertical Split").direction = 'VERTICAL'
 
-        layout.separator()
+            layout.separator()
 
         if context.screen.show_fullscreen:
             layout.operator("screen.screen_full_area", text="Restore Areas")
         else:
             layout.operator("screen.screen_full_area", text="Maximize Area")
         layout.operator("screen.screen_full_area", text="Focus Mode").use_hide_panels = True
-        layout.operator("screen.area_dupli")
+        if not touch:
+            layout.operator("screen.area_dupli")
 
-        layout.separator()
+            layout.separator()
 
-        layout.operator("screen.area_close")
+            layout.operator("screen.area_close")
 
 
 class INFO_MT_context_menu(Menu):

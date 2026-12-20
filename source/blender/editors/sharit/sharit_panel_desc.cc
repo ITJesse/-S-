@@ -740,6 +740,9 @@ RowDesc parse_row(const DictionaryValue &dict, StringRef where, std::vector<std:
     row.prop = str_or(dict, "panel");
     row.text = str_or(dict, "text");
     BlenderButtonDesc &b = row.blender_button;
+    b.press = bool_or(dict, "press");
+    b.icon_only = bool_or(dict, "icon_only");
+    row.icon = str_or(dict, "icon");
     b.number = bool_or(dict, "number");
     b.min = num_or(dict, "min", 0.0);
     b.max = num_or(dict, "max", 0.0);

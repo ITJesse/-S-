@@ -10,6 +10,7 @@ The Pencil works the same in Touch mode and Pencil mode: it is Blender's mouse, 
 |---|---|---|---|
 | Tap | Everywhere | Blender's left click: the active tool's click, select, or one dab where a click paints | |
 | Drag (stroke) | Everywhere | Blender's left drag, with **pressure** and **tilt**: sculpt, paint and Grease Pencil strokes, box and lasso select, Tweak, gizmo handles | About 220 Pencil samples a second |
+| Drag that starts a transform | Gizmo handles, a tool's drag | <mark>Starts where the tip came down, so the handle stays under the tip (1.05)</mark> | |
 | Hover | 3D view | The cursor and brush ring follow the tip; Blender's buttons light up under it | iPad Pro M2 or later with a hover-capable Pencil |
 | Mode button tap | Top row | Switches to **Pencil mode** (a finger's tap does not; see [chapter 3](03-touch-gestures.md)) | 1.04 |
 | Hover | Native menus | Lights the row under the tip; resting on a submenu row opens it | |
@@ -17,7 +18,7 @@ The Pencil works the same in Touch mode and Pencil mode: it is Blender's mouse, 
 | Drag | Number fields, color wheel | Scrubs the value; changes the color | |
 | Double tap on the glass | Node, animation, Sequencer, Image and Clip editors, on empty space | View All | |
 | Barrel roll | | Not used yet | |
-| Grease Pencil ink | Grease Pencil Draw | A stroke starts exactly where the tip touched down (1.05). Live ink and a predicted tip are in the source but switched off by default | |
+| Grease Pencil ink | Grease Pencil Draw | <mark>A stroke starts exactly where the tip touched down (1.05). Live ink and a predicted tip are in the source but switched off by default</mark> | |
 | Pressure and tilt settings | Preferences > Input > Tablet | Pressure threshold and softness | Blender's own settings |
 
 ### Squeeze (Apple Pencil Pro)
@@ -27,13 +28,16 @@ The Pencil works the same in Touch mode and Pencil mode: it is Blender's mouse, 
 | Sculpt Mode | Opens the **sculpt pie** at the tip. Let go of the squeeze over an entry to pick it; squeeze again to close |
 | Edit Mode (mesh), with a selection tool | Opens the **modeling pie** (Vertex, Edge, Face, Mesh, Transform); closing it on Vertex, Edge or Face switches the select mode |
 | Grease Pencil Draw Mode | Opens the **Grease Pencil pie** (Draw, Fill, Shapes, Edit). With a shape still open for edits, it **confirms** the shape |
-| Grease Pencil Sculpt Mode, Weight Paint, Vertex Paint, Edit Mode | Opens that mode's **Grease Pencil pie** (1.05) |
+| Grease Pencil Sculpt Mode, Weight Paint, Vertex Paint, Edit Mode | <mark>Opens that mode's **Grease Pencil pie** (1.05)</mark> |
 | A modeling or transform tool is running (Bevel, Inset, Loop Cut, Extrude, Move...) | **Confirms** it and goes back to your last selection tool |
 | A non-selection tool is active but not running | Goes back to your last selection tool |
 | Knife | The first squeeze ends the line you are drawing; the next one makes the cut |
 | A native menu row lit by the hovering tip | That row's right-click menu (Add to Quick Favorites...) |
 | Object Mode with a selection tool | Nothing (no pie there yet: use the puck's or the D-pad's Quick Menu hold for the mode pie) |
-| Desktop style | Nothing |
+| Desktop style | Nothing, except with Shift or Ctrl held (below) |
+| **Shift held** (puck, controller or keyboard), any style | <mark>Blender's **middle button**: pressed where the Pencil hovers and held while it hovers, so moving the tip is a middle drag (orbits the 3D view, pans a 2D editor, picks a transform's axis). A quick squeeze is a middle click (1.05)</mark> |
+| **Ctrl held**, any style | <mark>Blender's **right button**, the same way: context menus, a tool's cancel and Blender's other right-click actions (1.05)</mark> |
+| Shift and Ctrl held together | As without them |
 
 ### Double tap on the Pencil's side (Pencil 2 and Pro)
 
@@ -72,11 +76,14 @@ One controller is read at a time. Buttons work **by position, not by label**: "b
 
 **Battery.** A controller icon appears in the top row while one is connected; tap it for its name and battery.
 
+**Waking.** <mark>A controller that connects while the app is idle wakes it (1.05).</mark>
+
 ### The controller map
 
 | Control | Where | What it does |
 |---|---|---|
 | **Left stick** (or right stick) | 3D view | **Orbits** around the selection, like a game camera (it never flips over the top). It first leaves a camera or side view |
+| Left stick, with Orbit Method at Trackball (Preferences > Navigation) | 3D view | <mark>Turns the view freely about its own up and right axes, like Blender's Trackball (1.05)</mark> |
 | Left stick | A pie is open | Points at an entry |
 | Left stick, sideways | A size or strength meter is open | Changes its value |
 | **Options / View / Share / Minus** | 3D view | **Frames** the selection (everything if nothing is selected) |
@@ -120,6 +127,8 @@ The controller's hand holds keys and turns the view while the Pencil works. Ever
 | D-pad Right (Ctrl) | Tap in Edit Mode | Selects the shortest path |
 | Hold L1, L2 or both | Move the tip left and right (hovering or touching) | Sets size, falloff or strength, with the brush ring as a preview |
 | L3, or squeeze | | Opens the pie at the tip; pick with the Pencil, the stick or the bottom face button |
+| D-pad Up (Shift) | Squeeze, then move the hovering tip | <mark>Blender's middle-button drag: orbits the 3D view, pans a 2D editor (1.05)</mark> |
+| D-pad Right (Ctrl) | Squeeze | <mark>Blender's right click: the context menu, or cancels a running tool (1.05)</mark> |
 | Start a Bevel, Inset or Loop Cut with the Pencil | Then L3 or squeeze | Confirms, back to the selection tool |
 | L1, L2 | While modeling | Vertex, face or edge select without reaching for the header |
 | Options / Minus | | Frames what you are working on |
@@ -137,7 +146,7 @@ The controller's hand holds keys and turns the view while the Pencil works. Ever
 
 The puck puts the controller's keys under your thumb without a controller: Shift (top), Ctrl (right), Alt (bottom) and the Quick Menu (left), laid out like the D-pad, with an on-screen stick and L1 and L2 above it. When a real controller is used, the puck's matching keys light up, which helps in tutorials.
 
-**Where it is:** from beta 1.05 the puck shows by default as its small dot at the lower left; tap the dot to open it. Hold the Gizmos button in the header and use the **Puck** switch to show or hide it. From 1.05 a hardware keyboard no longer hides it. (In 1.04 the puck started hidden: switch it on as above.)
+**Where it is:** <mark>since beta 1.05 the puck shows by default as its small dot at the lower left; tap the dot to open it.</mark> Hold the Gizmos button in the header and use the **Puck** switch to show or hide it. <mark>Since 1.05 a hardware keyboard no longer hides it, and the dot keeps clear of the tool column and the other controls, going back to its own spot when that is free.</mark> (In 1.04 the puck started hidden: switch it on as above.)
 
 | Gesture | Part | What it does |
 |---|---|---|
@@ -161,7 +170,7 @@ The puck puts the controller's keys under your thumb without a controller: Shift
 | Sculpt | Squeeze, L3, the puck's stick tap | Sculpt, Move, Select, Edit, Cloth, Paint, plus size and strength meters |
 | Modeling | Squeeze, L3, the puck's stick tap (Edit Mode, selection tool) | Vertex, Edge, Face, Mesh, Transform |
 | Grease Pencil Draw (1.04) | Squeeze, L3, the puck's stick tap | Draw, Fill, Shapes, Edit; a double tap on the Pencil switches pen and eraser |
-| Grease Pencil Sculpt, Weight Paint, Vertex Paint, Edit (1.05) | Squeeze, L3, the puck's stick tap, in that mode | Sculpt; Weight; Vertex; Select, Transform and Stroke |
+| <mark>Grease Pencil Sculpt, Weight Paint, Vertex Paint, Edit (1.05)</mark> | <mark>Squeeze, L3, the puck's stick tap, in that mode</mark> | <mark>Sculpt; Weight; Vertex; Select, Transform, Stroke and Stroke Actions</mark> |
 | Blender's mode pie | Hold the Quick Menu (puck or D-pad Left) | Object, Edit, Sculpt, the paint modes... |
 
 Each pie reopens on the palette you used last. Edit a pie on the iPad: long press a slot to change it, long press the center to edit the palettes. The icons are in [chapter 2](02-icon-map.md#sculpt-pie).

@@ -1249,6 +1249,20 @@ def _selector_closed(b):
         pass
 
 
+def _sheet_rows(b):
+    """The sheet's rows as shown, once they are there. The sheet's bar (its title, its buttons)
+    shows as soon as the sheet is presented; its rows are built in Blender's loop and arrive a
+    moment later, and until then the "rows" and "set:" steps answer "no settings sheet"."""
+    seen = []
+
+    def there():
+        seen[:] = [picker.files(b, "rows")]
+        return not seen[0].startswith("no ")
+
+    b.wait_until(there, timeout=6.0, what="the sheet's rows")
+    return seen[0]
+
+
 def test_usd_import_by_touch_with_an_option_set_in_the_import_sheet(b):
     """Import, then Universal Scene Description: the picker (answered by its stand-in), then the
     Import sheet named "Import USD" with the file's name first; Scale set to 2 there; Import
@@ -1269,9 +1283,10 @@ def test_usd_import_by_touch_with_an_option_set_in_the_import_sheet(b):
     assert picker.files(b, "pick:usd_bench/touch_in.usda").startswith("picked")
 
     b.wait_until(lambda: b.find(text="Import USD"), timeout=6.0, what="the Import sheet")
-    shown = picker.files(b, "rows")
+    shown = _sheet_rows(b)
     assert "touch_in.usda" in shown, shown
-    assert picker.files(b, "set:scale=2.0") != "", "the sheet's Scale could not be set"
+    answer = picker.files(b, "set:scale=2.0")
+    assert answer == "set", "the sheet's Scale could not be set: %s" % answer
     b.tap(_sheet_button(b, "Import"))
     b.wait_until(lambda: "Cube" in b.py("result = [o.name for o in bpy.data.objects]"),
                  timeout=8.0, what="the cube imported")
@@ -1315,7 +1330,9 @@ def test_usd_export_a_usdz_by_touch_through_the_save_sheet(b):
     picker.wait_selector(b, "save")
     assert picker.files(b, "name:touch_out.usdz") == "name set"
     assert picker.files(b, "folder:usd_bench") == "folder set"
-    assert picker.files(b, "set:export_materials=False") != ""
+    _sheet_rows(b)
+    answer = picker.files(b, "set:export_materials=False")
+    assert answer == "set", "the sheet's Materials could not be set: %s" % answer
     b.tap(_sheet_button(b, "Save"))
     b.wait_until(lambda: os.path.exists(out), timeout=15.0, what="the .usdz written")
     _check(out, arkit=True)
@@ -1347,3 +1364,106 @@ def test_usd_share_as_usdz_is_the_export_menus_first_item(b):
     finally:
         b.py(DISMISS)
     b.wait_until(lambda: not _share_sheet(b), timeout=10.0, what="the share sheet closed")
+
+
+def test_usd_import_frame_range_only_from_a_file_that_has_one(b):
+    """Set Frame Range (on by default) takes the file's time range (`startTimeCode`,
+    `endTimeCode`) when the file has one; a still file with none leaves the scene's range as it
+    was. (-=S=- U6: importing Pixar's Kitchen Set or a scan set the scene's range to 0-0.)"""
+    got = b.py("import os\n"
+               "from pxr import Usd, UsdGeom\n"
+               "_dir = os.path.expanduser(%r)\n"
+               "os.makedirs(_dir, exist_ok=True)\n"
+               "_out = []\n"
+               "for _name, _range in (('still.usda', None), ('timed.usda', (10, 20))):\n"
+               "    _p = os.path.join(_dir, _name)\n"
+               "    _st = Usd.Stage.CreateNew(_p)\n"
+               "    UsdGeom.Cube.Define(_st, '/Cube')\n"
+               "    if _range:\n"
+               "        _st.SetStartTimeCode(_range[0]); _st.SetEndTimeCode(_range[1])\n"
+               "    _st.GetRootLayer().Save()\n"
+               "    del _st\n"
+               "    _s = bpy.context.scene; _s.frame_start = 1; _s.frame_end = 250\n"
+               "    _r = bpy.ops.wm.usd_import(filepath=_p)\n"
+               "    _out.append([sorted(_r), _s.frame_start, _s.frame_end])\n"
+               "result = _out" % APP_DIR)
+    assert got == [[["FINISHED"], 1, 250], [["FINISHED"], 10, 20]], got
+
+
+def test_usd_occlusion_texture_out_and_back(b):
+    """A UsdPreviewSurface whose `occlusion` reads a texture (red channel in one material, green
+    in another, as packed textures do): imported, each is an Image Texture node labelled
+    "USD Occlusion" ("USD Occlusion (G)" for green) with that image, connected to nothing, so the
+    material looks as before; exported, `occlusion` reads the same image's same channel again.
+    (-=S=- U6: occlusion textures were dropped, and none was ever written.)"""
+    _empty_scene(b)
+    got = b.py(
+        "import os\n"
+        "from pxr import Usd, UsdGeom, UsdShade, Sdf, Gf, Vt\n"
+        "_dir = os.path.expanduser(%r)\n"
+        "os.makedirs(_dir, exist_ok=True)\n"
+        "_img = bpy.data.images.new('ao_src', 4, 4)\n"
+        "_img.filepath_raw = os.path.join(_dir, 'ao.png'); _img.file_format = 'PNG'; _img.save()\n"
+        "bpy.data.images.remove(_img)\n"
+        "_p = os.path.join(_dir, 'occlusion.usda')\n"
+        "_st = Usd.Stage.CreateNew(_p)\n"
+        "for _i, _ch in enumerate(('r', 'g')):\n"
+        "    _m = UsdGeom.Mesh.Define(_st, '/Quad%%d' %% _i)\n"
+        "    _m.CreatePointsAttr([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])\n"
+        "    _m.CreateFaceVertexCountsAttr([4]); _m.CreateFaceVertexIndicesAttr([0, 1, 2, 3])\n"
+        "    _uv = UsdGeom.PrimvarsAPI(_m).CreatePrimvar('st', Sdf.ValueTypeNames.TexCoord2fArray,\n"
+        "                                                UsdGeom.Tokens.vertex)\n"
+        "    _uv.Set([(0, 0), (1, 0), (1, 1), (0, 1)])\n"
+        "    _mat = UsdShade.Material.Define(_st, '/Looks/Mat%%d' %% _i)\n"
+        "    _ps = UsdShade.Shader.Define(_st, '/Looks/Mat%%d/Surface' %% _i)\n"
+        "    _ps.CreateIdAttr('UsdPreviewSurface')\n"
+        "    _ps.CreateInput('diffuseColor', Sdf.ValueTypeNames.Color3f).Set((0.8, 0.2, 0.1))\n"
+        "    _rd = UsdShade.Shader.Define(_st, '/Looks/Mat%%d/UV' %% _i)\n"
+        "    _rd.CreateIdAttr('UsdPrimvarReader_float2')\n"
+        "    _rd.CreateInput('varname', Sdf.ValueTypeNames.Token).Set('st')\n"
+        "    _rd.CreateOutput('result', Sdf.ValueTypeNames.Float2)\n"
+        "    _tx = UsdShade.Shader.Define(_st, '/Looks/Mat%%d/AO' %% _i)\n"
+        "    _tx.CreateIdAttr('UsdUVTexture')\n"
+        "    _tx.CreateInput('file', Sdf.ValueTypeNames.Asset).Set('./ao.png')\n"
+        "    _tx.CreateInput('sourceColorSpace', Sdf.ValueTypeNames.Token).Set('raw')\n"
+        "    _tx.CreateInput('st', Sdf.ValueTypeNames.Float2).ConnectToSource(\n"
+        "        _rd.ConnectableAPI(), 'result')\n"
+        "    _tx.CreateOutput(_ch, Sdf.ValueTypeNames.Float)\n"
+        "    _ps.CreateInput('occlusion', Sdf.ValueTypeNames.Float).ConnectToSource(\n"
+        "        _tx.ConnectableAPI(), _ch)\n"
+        "    _mat.CreateSurfaceOutput().ConnectToSource(_ps.ConnectableAPI(), 'surface')\n"
+        "    UsdShade.MaterialBindingAPI.Apply(_m.GetPrim()).Bind(_mat)\n"
+        "_st.GetRootLayer().Save()\n"
+        "del _st\n"
+        "_r = bpy.ops.wm.usd_import(filepath=_p)\n"
+        "_out = {'op': sorted(_r)}\n"
+        "for _mat in sorted(bpy.data.materials, key=lambda m: m.name):\n"
+        "    _ao = [n for n in _mat.node_tree.nodes if n.type == 'TEX_IMAGE']\n"
+        "    _bsdf = [n for n in _mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'][0]\n"
+        "    _out[_mat.name] = [[n.label, os.path.basename(n.image.filepath) if n.image else None,\n"
+        "                        sum(len(s.links) for s in n.outputs),\n"
+        "                        n.image.colorspace_settings.name if n.image else None]\n"
+        "                       for n in _ao] + [[round(v, 2) for v in\n"
+        "                       _bsdf.inputs['Base Color'].default_value[:3]]]\n"
+        "_e = os.path.join(_dir, 'occlusion_out.usda')\n"
+        "_out['export'] = sorted(bpy.ops.wm.usd_export(filepath=_e, export_textures_mode='KEEP'))\n"
+        "_st = Usd.Stage.Open(_e)\n"
+        "_back = {}\n"
+        "for _p2 in _st.Traverse():\n"
+        "    _s = UsdShade.Shader(_p2)\n"
+        "    if _s and _s.GetIdAttr().Get() == 'UsdPreviewSurface':\n"
+        "        _i = _s.GetInput('occlusion')\n"
+        "        _src = _i.GetConnectedSources()[0] if _i else []\n"
+        "        if _src:\n"
+        "            _tex = UsdShade.Shader(_src[0].source.GetPrim())\n"
+        "            _back[_p2.GetParent().GetName()] = [\n"
+        "                str(_src[0].sourceName),\n"
+        "                os.path.basename(_tex.GetInput('file').Get().path)]\n"
+        "        else:\n"
+        "            _back[_p2.GetParent().GetName()] = None\n"
+        "_out['back'] = _back\n"
+        "result = _out" % APP_DIR)
+    assert got["op"] == ["FINISHED"] and got["export"] == ["FINISHED"], got
+    assert got["Mat0"] == [["USD Occlusion", "ao.png", 0, "Non-Color"], [0.8, 0.2, 0.1]], got
+    assert got["Mat1"] == [["USD Occlusion (G)", "ao.png", 0, "Non-Color"], [0.8, 0.2, 0.1]], got
+    assert got["back"] == {"Mat0": ["r", "ao.png"], "Mat1": ["g", "ao.png"]}, got["back"]

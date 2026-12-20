@@ -72,6 +72,7 @@
 
 #include "BPY_extern_run.hh"
 
+#include "BKE_addon.h"
 #include "BKE_callbacks.hh"
 #include "BKE_collection.hh"
 #include "BKE_compute_contexts.hh"
@@ -247,8 +248,16 @@ using namespace blender::ed::sharit::panels_private;
 
 - (CGSize)intrinsicContentSize
 {
-  return CGSizeMake(UIViewNoIntrinsicMetric, MAX(_segmented.intrinsicContentSize.height,
-                                                 _popup.intrinsicContentSize.height));
+  /* -=S=- (interface, 12-16) Its width is the narrower of its two forms, each with its text
+   * whole: a property row puts its label above a control that cannot show whole beside it
+   * (`SKPropertyRow`), and with no width of its own the pop-up showed its value cut beside the
+   * label ("Continuous Acceleration", the Graph Editor's Handle Smoothing). */
+  const CGFloat seg = _segmented.intrinsicContentSize.width;
+  const CGFloat pop = _popup.intrinsicContentSize.width;
+  const CGFloat width = (seg > 0.0 && pop > 0.0) ? MIN(seg, pop) : MAX(seg, pop);
+  return CGSizeMake(width > 0.0 ? width : UIViewNoIntrinsicMetric,
+                    MAX(_segmented.intrinsicContentSize.height,
+                        _popup.intrinsicContentSize.height));
 }
 
 - (void)layoutSubviews
@@ -755,7 +764,31 @@ static bool sidebar_category_read(bContext *C,
                                   const std::string &category,
                                   std::string &r_sections,
                                   bool partial,
-                                  bool *r_addon_not_whole = nullptr);
+                                  bool *r_addon_not_whole = nullptr,
+                                  ScrArea *in_area = nullptr);
+static std::vector<std::string> area_sidebar_categories(bContext *C,
+                                                        wmWindow *win,
+                                                        ScrArea *area,
+                                                        bool *r_shows);
+/** -=S=- (interface, 12-12) Any editor's sidebar category, read in that editor's own sidebar
+ * region (the host's area): "sharit_area_sidebar:<category>" (editors' drawer bar and the dock's
+ * Tool tab for the Image Editor). */
+static constexpr const char *k_area_sidebar_prefix = "sharit_area_sidebar:";
+/** -=S=- (editors, 12-12: Image piece 2b) The dock's Tool tab for a main Image Editor: its
+ * sidebar's tabs as Blender orders them, with the tool settings first (its tool header is closed,
+ * `frame_region_hidden`). */
+static constexpr const char *k_image_dock_tool_set = "sharit_area_sidebar:Tool,Image,View,Mask";
+/** -=S=- (editors, 12-12: Image piece 2b) The editor whose sidebar an area sidebar set reads: the
+ * host's own, but in a Properties editor (the dock's Tool tab) the main editor's. */
+static ScrArea *area_sidebar_area(wmWindow *win, ScrArea *host_area)
+{
+  if (host_area && host_area->spacetype == SPACE_PROPERTIES && win) {
+    const bScreen *screen = WM_window_get_active_screen(win);
+    ScrArea *main_area = screen ? frame_main_area(screen) : nullptr;
+    return main_area ? main_area : host_area;
+  }
+  return host_area;
+}
 /** -=S=- (interface, 12-09) The 3D view's sidebar category shown last holds an add-on's panel the
  * reader doesn't read whole: Blender's own sidebar draws it (#view3d_sidebar_blender_draws). */
 static bool g_view3d_sidebar_blender_draws = false;
@@ -1401,7 +1434,39 @@ struct PaletteRow {
 struct PickerCandidate {
   bool none = false;
   std::optional<keys::Data> key;
+  /** -=S=- (interface, 12-15; GitHub issue 13) For a candidate no key names (one of Blender's
+   * own keying sets, which no data-block owns): the row's search path and the candidate's name
+   * there, found again in that collection when it is picked. */
+  std::string search, name;
 };
+
+/** A pointer row's `prop_search` collection: "parent.data.bones" is relative to the row's data;
+ * a path starting with a root the data has no property of that name
+ * ("object.particle_systems": Dynamic Paint's and Fluid's particle system) from that root;
+ * `id_data.` from the data-block that owns the row's data (a shape key's Key). */
+static bool picker_search_collection(const Roots &roots,
+                                     PointerRNA owner,
+                                     std::string path,
+                                     PointerRNA *r_ptr,
+                                     PropertyRNA **r_prop)
+{
+  if (StringRef(path).startswith("id_data.") && owner.owner_id) {
+    owner = RNA_id_pointer_create(owner.owner_id);
+    path = path.substr(8);
+  }
+  const size_t dot = path.find('.');
+  if (dot != std::string::npos) {
+    const std::string head = path.substr(0, dot);
+    if (!RNA_struct_find_property(&owner, head.c_str())) {
+      const PointerRNA base = resolve_data(roots, head);
+      if (base.data) {
+        owner = base;
+        path = path.substr(dot + 1);
+      }
+    }
+  }
+  return RNA_path_resolve(&owner, path.c_str(), r_ptr, r_prop) && *r_prop != nullptr;
+}
 
 /** A label row with `{path}` parts in its text, and the data it reads them from. */
 struct TemplateLabel {
@@ -2705,6 +2770,17 @@ static void collect_visible(const Roots &roots,
 {
   PointerRNA data = section.data.empty() ? parent_data : resolve_data(roots, section.data);
   if (data.data == nullptr) {
+    /* -=S=- (interface, 12-16: the master's guard, the host's part) Not without a word: a
+     * section whose data is not found is not shown, and the trace says which, once. A described
+     * section that is meant to be absent here says so with its `when`, checked below, after
+     * its data. The list of these is the size of what shows short. */
+    if (!section.data.empty()) {
+      static std::set<std::string> traced;
+      if (traced.insert(section.id + "|" + section.data).second) {
+        trace("panels guard: section %s not shown: its data [%s] is not found",
+              section.id.c_str(), section.data.c_str());
+      }
+    }
     return;
   }
   if (!section.each.empty()) {
@@ -3235,7 +3311,10 @@ static void append_nodes_usage(const std::vector<VisibleSection> &sections, std:
   const UIEdgeInsets inset = scroll.adjustedContentInset;
   const CGFloat chrome = self.bounds.size.height -
                          [scroll convertRect:scroll.bounds toView:self].size.height;
-  const CGFloat height = ceil(scroll.contentSize.height + inset.top + inset.bottom + chrome);
+  CGFloat height = ceil(scroll.contentSize.height + inset.top + inset.bottom + chrome);
+  if (_popoverMaxHeight > 0.0) {
+    height = MIN(height, _popoverMaxHeight); /* -=S=- (editors, 12-12) */
+  }
   const CGSize now = SKPopover.currentPreferredSize;
   if (height > 1.0 && fabs(now.height - height) > 1.0) {
     [SKPopover setCurrentPreferredSize:CGSizeMake(now.width, height) animated:animated];
@@ -3275,7 +3354,11 @@ static void append_nodes_usage(const std::vector<VisibleSection> &sections, std:
   std::string reader_sig;
   const bool sidebar_set = [_panelSetName isEqualToString:@(k_sidebar_set)];
   const bool view3d_sidebar = [_panelSetName isEqualToString:@(k_view3d_sidebar_set)];
-  if (!_rows_only && !sidebar_set && self.area && self.area->spacetype == SPACE_PROPERTIES &&
+  const bool area_sidebar = [_panelSetName hasPrefix:@(k_area_sidebar_prefix)];
+  /* -=S=- (editors, 12-12) Not an area sidebar set in the dock (the main editor's sidebar, read
+   * below), though its host is a Properties editor. */
+  if (!_rows_only && !sidebar_set && !area_sidebar && self.area &&
+      self.area->spacetype == SPACE_PROPERTIES &&
       addon_tabs_door_on())
   {
     const SpaceProperties *sbuts = reinterpret_cast<const SpaceProperties *>(self.area->spacedata.first());
@@ -3369,6 +3452,60 @@ static void append_nodes_usage(const std::vector<VisibleSection> &sections, std:
       }
     }
     reader_sig = "|view3d-sidebar:" + _view3d_category + ":" +
+                 std::to_string(std::hash<std::string>()(_reader_json));
+  }
+  else if (!_rows_only && area_sidebar) {
+    /* -=S=- (interface, 12-12) Any editor's sidebar category, read in the host's own area, as the
+     * 3D view's sidebar: a panel not read whole yet is named, not drawn. */
+    std::string sections;
+    std::string category = std::string(_panelSetName.UTF8String).substr(
+        strlen(k_area_sidebar_prefix));
+    if (category == "*") {
+      /* -=S=- (interface, 12-16) Every category the editor's sidebar has now, in Blender's tab
+       * order (the drawer bar's Sidebar button for the editors with no set of their own). */
+      category.clear();
+      for (const std::string &one :
+           area_sidebar_categories(
+               C, self.wmWin, area_sidebar_area(self.wmWin, self.area), nullptr))
+      {
+        category += (category.empty() ? "" : ",") + one;
+      }
+    }
+    /* -=S=- (interface, 12-12) Several categories, comma-separated, read in that order (editors'
+     * dock Tool tab for a main Image Editor: "Tool,Image,View", as Blender's sidebar tabs). */
+    for (size_t start = 0; start <= category.size();) {
+      const size_t comma = category.find(',', start);
+      const std::string one = category.substr(
+          start, comma == std::string::npos ? std::string::npos : comma - start);
+      std::string part;
+      if (!one.empty()) {
+        /* -=S=- (editors, 12-12) In the dock, the main editor's sidebar (#area_sidebar_area). */
+        sidebar_category_read(
+            C, self.wmWin, one, part, true, nullptr, area_sidebar_area(self.wmWin, self.area));
+      }
+      if (!part.empty()) {
+        sections += (sections.empty() ? "" : ", ") + part;
+      }
+      if (comma == std::string::npos) {
+        break;
+      }
+      start = comma + 1;
+    }
+    if (sections != _reader_json) {
+      reader_before = _reader_desc;
+      _reader_json = sections;
+      _reader_desc = sections.empty() ?
+                         nullptr :
+                         panel_set_parse("sharit_area_sidebar_reader",
+                                         "{\"root\": \"scene\", \"needs\": \"\", \"sections\": [" +
+                                             sections + "]}");
+    }
+    if (_reader_desc) {
+      for (const SectionDesc &section : _reader_desc->sections) {
+        collect_visible(roots, section, root, visible);
+      }
+    }
+    reader_sig = "|area-sidebar:" + category + ":" +
                  std::to_string(std::hash<std::string>()(_reader_json));
   }
   else if (!_rows_only && sidebar_set) {
@@ -3972,6 +4109,14 @@ static void append_nodes_usage(const std::vector<VisibleSection> &sections, std:
   live.key = key;
   live.binding = resolve_property(roots, data, rd.prop, rd.index);
   if (!live.binding.valid()) {
+    /* -=S=- (interface, 12-16: the master's guard, the host's part) A row whose setting is not
+     * found is not built: said once (the Asset Browser's eight type filters went so). */
+    static std::set<std::string> traced;
+    if (!rd.prop.empty() && traced.insert(key + "|" + rd.prop).second) {
+      trace("panels guard: row not built: the setting [%s] ('%s') is not found on %s",
+            rd.prop.c_str(), rd.text.c_str(),
+            data.type ? RNA_struct_identifier(data.type) : "no data");
+    }
     return nil;
   }
   live.info = prop_info(C, live.binding);
@@ -4657,21 +4802,29 @@ static NSString *icon_toggle_role(const TrailingDesc &td, const PropInfo &info)
       if (type == nullptr || !RNA_struct_is_ID(type)) {
         return search;
       }
-      /* Blender's eyedropper for data-blocks: pick by tapping an object in the 3D view or a row
-       * in the Outliner (`UI_OT_eyedropper_id`, through the active-property hook). */
-      SKButton *dropper = [SKButton buttonWithTitle:nil
-                                               icon:@"EYEDROPPER"
-                                              style:SKButtonStyleBareIcon];
-      dropper.accessibilityLabel = @"Eyedropper";
-      [dropper addAction:[UIAction actionWithHandler:^(UIAction *action) {
-                 [weak_self sk_queueOperator:"UI_OT_eyedropper_id"
-                                         row:row_index
-                                   component:-1
-                                         all:-1];
-               }]
-        forControlEvents:UIControlEventPrimaryActionTriggered];
-      [dropper.widthAnchor constraintEqualToConstant:44.0].active = YES;
-      UIStackView *picker = [[UIStackView alloc] initWithArrangedSubviews:@[ search, dropper ]];
+      /* -=S=- (interface, 12-12) Only where Blender's data-block eyedropper works: an object or an
+       * object's data (`datadropper_poll`, `eyedropper_datablock.cc`: `ID_OB` or
+       * `OB_DATA_SUPPORT_ID`). For any other type (Particle Settings, a material, a node tree) the
+       * button did nothing, and it took 44 pt from the picker: "ParticleSettings" was cut. */
+      const short idcode = RNA_type_to_ID_code(type);
+      UIStackView *picker = [[UIStackView alloc] initWithArrangedSubviews:@[ search ]];
+      if (idcode == ID_OB || OB_DATA_SUPPORT_ID(idcode)) {
+        /* Blender's eyedropper for data-blocks: pick by tapping an object in the 3D view or a
+         * row in the Outliner (`UI_OT_eyedropper_id`, through the active-property hook). */
+        SKButton *dropper = [SKButton buttonWithTitle:nil
+                                                 icon:@"EYEDROPPER"
+                                                style:SKButtonStyleBareIcon];
+        dropper.accessibilityLabel = @"Eyedropper";
+        [dropper addAction:[UIAction actionWithHandler:^(UIAction *action) {
+                   [weak_self sk_queueOperator:"UI_OT_eyedropper_id"
+                                           row:row_index
+                                     component:-1
+                                           all:-1];
+                 }]
+          forControlEvents:UIControlEventPrimaryActionTriggered];
+        [dropper.widthAnchor constraintEqualToConstant:44.0].active = YES;
+        [picker addArrangedSubview:dropper];
+      }
       picker.axis = UILayoutConstraintAxisHorizontal;
       picker.spacing = 4.0;
       if (!rd.id_new.empty()) {
@@ -5554,6 +5707,15 @@ static NSString *icon_toggle_role(const TrailingDesc &td, const PropInfo &info)
     const wmOperatorStatus status = door::operator_call(C, op_type, true, props);
     trace("panel operator %s: status 0x%x", idname.c_str(), unsigned(status));
     CTX_store_set(C, prev_store);
+    /* -=S=- (editors, 12-17; r3 12-18) A tool or a fallback tool picked here (the dock's Tool
+     * tab): the tool system sends no notifier the Properties editor hears, and the rows follow
+     * it only when it is drawn again (Select Circle as Drag's fallback showed no Radius until the
+     * tab was reopened). A notifier, not the host's region: that pointer is kept on the host and
+     * the operator may have freed or rebuilt the region (r2 tagged it, and a later test failed
+     * after it on the bench). */
+    if (STREQ(op_type->idname, "WM_OT_tool_set_by_id")) {
+      WM_main_add_notifier(NC_SPACE | ND_SPACE_PROPERTIES, nullptr);
+    }
   });
   /* A menu shown as a popover of its rows (C2): an operator picked in it closes it, as picking
    * one closes Blender's menu (after the operator, which runs in this host's context). */
@@ -5871,11 +6033,31 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
     sw.value = enabled;
     sw.accessibilityLabel = ns(name);
     sw.accessibilityIdentifier = ns("addon.enable:" + module);
-    const std::string op = enabled ? "preferences.addon_disable" : "preferences.addon_enable";
     const std::vector<std::pair<std::string, std::string>> module_props = {
         {"module", py_quoted(module)}};
+    __weak SKSwitch *weak_sw = sw;
     [sw addAction:[UIAction actionWithHandler:^(UIAction *) {
-          [weak_self sk_runOperator:op props:module_props target:OpTarget()];
+          SHPanelHost *host = weak_self;
+          SKSwitch *now = weak_sw;
+          if (host == nil || now == nil) {
+            return;
+          }
+          /* -=S=- (interface, 12-11) What the tap asks for (the switch's new value), not what
+           * the row was built with: the rows may stand unbuilt a while (the search field being
+           * typed in), and a second tap ran the first's operator again. */
+          [host sk_runOperator:now.value ? "preferences.addon_enable" : "preferences.addon_disable"
+                         props:module_props
+                        target:OpTarget()];
+          /* Then the switch shows what Blender has: an enable that fails leaves the add-on off
+           * (`addon_utils.enable` takes it out of the preferences), and with the listing the same
+           * as before nothing rebuilt the rows, so the switch stayed on (audio's test, 12-11). */
+          door::run([host sk_where], [weak_sw, module](bContext *) {
+            const bool on = BKE_addon_find(&U.addons, module.c_str()) != nullptr;
+            SKSwitch *s = weak_sw;
+            if (s && s.value != on) {
+              s.value = on;
+            }
+          });
         }]
         forControlEvents:UIControlEventValueChanged];
     sub.headerLeadingView = sw;
@@ -6433,6 +6615,12 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
     [section addRow:gamepad_status_live_view()];
     return;
   }
+  if (rd.prop == "audio_output") {
+    /* -=S=- (audio, A5): Preferences > System > Sound: the iPad's audio output now (live, its
+     * own view: `sharit_audio_output.mm`). */
+    [section addRow:audio_output_live_view()];
+    return;
+  }
   std::vector<std::string> paths;
   /* Generated labels, by path (when not the property's own name). */
   std::map<std::string, std::string> labels;
@@ -6843,6 +7031,8 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
     const char *custom_path = !data.owner_id                       ? nullptr :
                               GS(data.owner_id->name) == ID_OB     ? "object" :
                               GS(data.owner_id->name) == ID_GR     ? "collection" :
+                              /* -=S=- (editors, 12-11) The Dope Sheet sidebar's Action. */
+                              GS(data.owner_id->name) == ID_AC     ? "active_action" :
                                                                      nullptr;
     if (rd.prop == "custom" && custom_path) {
       const std::string name = path.substr(2, path.size() - 4);
@@ -8228,6 +8418,12 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
     *r_area = area;
     return sidebar;
   }
+  if ([_panelSetName hasPrefix:@(k_area_sidebar_prefix)] && self.area) {
+    /* (The host's own editor's sidebar, where the set reads its panels; -=S=- (editors, 12-12)
+     * in the dock, the main editor's.) */
+    *r_area = area_sidebar_area(self.wmWin, self.area);
+    return BKE_area_find_region_type(*r_area, RGN_TYPE_UI);
+  }
   *r_area = self.area;
   return self.region;
 }
@@ -8239,6 +8435,24 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
   __weak SHPanelHost *weak_self = self;
   UIControl *control = nil;
   NSString *ident = [NSString stringWithFormat:@"blender_button:%s:%d", rd.prop.c_str(), rd.index];
+  if (bd.press) {
+    /* -=S=- (interface, 12-16) Blender's own push button (a function of its own): a press runs
+     * Blender's button. */
+    SKButton *button = [SKButton buttonWithTitle:bd.icon_only ? nil : ns(rd.text)
+                                            icon:rd.icon.empty() ? nil : ns(rd.icon)
+                                           style:SKButtonStyleField];
+    if (bd.icon_only && rd.icon.empty()) {
+      button.title = ns(rd.text);
+    }
+    button.tooltip = ns(rd.text);
+    [button addAction:[UIAction actionWithHandler:^(UIAction *) {
+              [weak_self sk_applyBlenderButton:desc value:1.0 undo:YES];
+            }]
+        forControlEvents:UIControlEventPrimaryActionTriggered];
+    button.accessibilityIdentifier = ident;
+    button.accessibilityLabel = ns(rd.text);
+    return button;
+  }
   if (bd.number) {
     SKNumberField *field = [[SKNumberField alloc] initWithFrame:CGRectZero];
     field.integer = bd.integer;
@@ -8733,31 +8947,15 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
   PointerRNA search_ptr = {};
   PropertyRNA *search_prop = nullptr;
   if (live->desc && !live->desc->search.empty()) {
-    /* `prop_search`: "parent.data.bones" is relative to the row's data; a path starting with a
-     * root the data has no property of that name ("object.particle_systems": Dynamic Paint's
-     * and Fluid's particle system) from that root. */
-    Roots roots = [self sk_rootsWithContext:door::context()];
-    PointerRNA owner = live->binding.ptr;
-    std::string path = live->desc->search;
-    /* `id_data.`: from the data-block that owns the row's data (a shape key's Key). */
-    if (StringRef(path).startswith("id_data.") && owner.owner_id) {
-      owner = RNA_id_pointer_create(owner.owner_id);
-      path = path.substr(8);
-    }
-    const size_t dot = path.find('.');
-    if (dot != std::string::npos) {
-      const std::string head = path.substr(0, dot);
-      if (!RNA_struct_find_property(&owner, head.c_str())) {
-        const PointerRNA base = resolve_data(roots, head);
-        if (base.data) {
-          owner = base;
-          path = path.substr(dot + 1);
-        }
-      }
-    }
+    const Roots roots = [self sk_rootsWithContext:door::context()];
     PointerRNA r_ptr;
-    if (RNA_path_resolve(&owner, path.c_str(), &r_ptr, &search_prop)) {
+    if (picker_search_collection(roots, live->binding.ptr, live->desc->search, &r_ptr,
+                                 &search_prop))
+    {
       search_ptr = r_ptr;
+    }
+    else {
+      search_prop = nullptr;
     }
   }
   auto candidates = pointer_candidates(door::context(), live->binding, search_ptr, search_prop);
@@ -8766,7 +8964,14 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
   for (auto &c : candidates) {
     SKSearchItem *item = [SKSearchItem itemWithIdentifier:ns(c.first) name:ns(c.first) icon:nil];
     item.representedObject = @(_picker_candidates.size());
-    _picker_candidates.push_back({c.second.data == nullptr, keys::Data::of(c.second)});
+    PickerCandidate held = {c.second.data == nullptr, keys::Data::of(c.second)};
+    if (!held.none && search_prop != nullptr) {
+      /* (Kept beside a key too: a key that does not find its data again, an Action's slot's,
+       * falls back to the name. -=S=- interface, 12-15) */
+      held.search = live->desc->search;
+      held.name = c.first;
+    }
+    _picker_candidates.push_back(held);
     [items addObject:item];
   }
   SKSearchList *list = [[SKSearchList alloc] initWithItems:items];
@@ -9190,14 +9395,33 @@ static UILabel *addon_value_label(NSString *text, UITraitCollection *traits)
     }
     /* The picked data-block found again now (F2); none when it went meanwhile. */
     PointerRNA value = {};
-    if (!picked.none) {
-      const std::optional<keys::DataFound> now = picked.key ? picked.key->resolve(C) : std::nullopt;
-      if (!now) {
+    const Binding &b = *found;
+    if (!picked.none && picked.key) {
+      if (const std::optional<keys::DataFound> now = picked.key->resolve(C)) {
+        value = now->ptr;
+      }
+    }
+    if (!picked.none && value.data == nullptr) {
+      /* (No key names it, or its key does not find it: found again by its name in the row's
+       * search collection.) */
+      PointerRNA search_ptr;
+      PropertyRNA *search_prop = nullptr;
+      if (picked.search.empty() ||
+          !picker_search_collection(roots_from_context(C), b.ptr, picked.search, &search_ptr,
+                                    &search_prop))
+      {
         return;
       }
-      value = now->ptr;
+      for (const auto &c : pointer_candidates(C, b, search_ptr, search_prop)) {
+        if (c.first == picked.name) {
+          value = c.second;
+          break;
+        }
+      }
+      if (value.data == nullptr) {
+        return;
+      }
     }
-    const Binding &b = *found;
     if (set_pointer(C, b, value)) {
       finish_edit(C, b, -1);
     }
@@ -9343,6 +9567,11 @@ static wmOperatorStatus run_property_operator(bContext *C,
       if (is_array) {
         [anim addObject:action(@"Delete Single Driver", nil, "ANIM_OT_driver_button_remove", 0)];
       }
+      /* -=S=- (editors, 12-15: "Fix them first") As Blender's menu on a driven property
+       * (`interface_context_menu.cc`): in Touch the Drivers editor comes in the drawer
+       * (`drivers_editor_show_exec`). */
+      [anim addObject:action(@"Open Drivers Editor", @"steeringwheel",
+                             "SCREEN_OT_drivers_editor_show", -1)];
     }
     else {
       [anim addObject:action(is_array ? @"Insert Keyframes" : @"Insert Keyframe",
@@ -9966,8 +10195,19 @@ static const char *panel_set_for_tab(const SpaceProperties *sbuts,
         const bScreen *screen = win ? WM_window_get_active_screen(win) : nullptr;
         const ScrArea *main_area = screen ? frame_main_area(screen) : nullptr;
         if (main_area && main_area->spacetype == SPACE_IMAGE) {
-          return panel_set_get("tooltab_image_editor")->sections.empty() ? nullptr :
-                                                                         "tooltab_image_editor";
+          /* -=S=- (editors, 12-12: Image piece 2b) Its sidebar's tabs, Tool first (the active
+           * tool's and the brush's settings: its tool header is closed), read in its own sidebar
+           * region by interface's area sidebar set (#area_sidebar_area), in place of the drafted
+           * `tooltab_image_editor` (Mask, Image, View only). */
+          /* (An empty set of that name, its sections read at each refresh, as
+           * #panel_popover_view_in registers one; once.) */
+          static const bool registered = [] {
+            panel_set_register(k_image_dock_tool_set,
+                               R"({"root": "scene", "needs": "", "sections": []})");
+            return true;
+          }();
+          UNUSED_VARS(registered);
+          return k_image_dock_tool_set;
         }
         /* A Movie Clip editor as the main editor: the panels of its tool region and of its
          * sidebar (both closed there), by Blender's tabs as the set's categories. */
@@ -10199,6 +10439,72 @@ static bool sidebar_panel_in_mode(const bContext *C, const ScrArea *area, const 
   return false;
 }
 
+/** -=S=- (interface, 12-16) Each sidebar panel's latest reading: true when it read whole and
+ * holds rows (it shows natively). */
+static std::map<std::string, bool> &sidebar_panel_shows()
+{
+  static std::map<std::string, bool> shows;
+  return shows;
+}
+
+/** -=S=- (interface, 12-16) An editor's sidebar categories that have a panel Blender would show
+ * now, in the order Blender registered them (its tabs' order). With `r_shows`: whether any
+ * panel among them shows natively (read whole, with rows), each panel read once to know. */
+static std::vector<std::string> area_sidebar_categories(bContext *C,
+                                                        wmWindow *win,
+                                                        ScrArea *area,
+                                                        bool *r_shows)
+{
+  std::vector<std::string> out;
+  ARegion *region = area ? BKE_area_find_region_type(area, RGN_TYPE_UI) : nullptr;
+  if (r_shows) {
+    *r_shows = false;
+  }
+  if (C == nullptr || region == nullptr || region->runtime->type == nullptr) {
+    return out;
+  }
+  with_region_context(C, win, area, region, [&]() {
+    const WorkSpace *workspace = CTX_wm_workspace(C);
+    for (PanelType &pt : region->runtime->type->paneltypes) {
+      if (pt.parent != nullptr || pt.category[0] == '\0' || (pt.flag & PANEL_TYPE_INSTANCED)) {
+        continue;
+      }
+      if (pt.owner_id[0] && workspace && !BKE_workspace_owner_id_check(workspace, pt.owner_id)) {
+        continue;
+      }
+      if (pt.draw && pt.poll && !pt.poll(C, &pt)) {
+        continue;
+      }
+      if (std::find(out.begin(), out.end(), pt.category) == out.end()) {
+        out.push_back(pt.category);
+      }
+      if (r_shows && !*r_shows) {
+        auto known = sidebar_panel_shows().find(pt.idname);
+        if (known == sidebar_panel_shows().end()) {
+          const ReadPanel read = layout_reader_read_panel(
+              C, &pt, region->winx > 100 ? region->winx : 500);
+          known = sidebar_panel_shows()
+                      .emplace(pt.idname, read.whole && !read.section_json.empty())
+                      .first;
+        }
+        *r_shows = known->second;
+      }
+    }
+  });
+  return out;
+}
+
+const char *blender::ed::sharit::area_sidebar_set_if_any(bContext *C, wmWindow *win, ScrArea *area)
+{
+  static const char *k_all = "sharit_area_sidebar:*";
+  if (!layout_reader_on()) {
+    return nullptr;
+  }
+  bool shows = false;
+  area_sidebar_categories(C, win, area, &shows);
+  return shows ? k_all : nullptr;
+}
+
 /** A sidebar category's panels Blender would draw now (`panel_add_check`'s rules, the category
  * as the sidebar's tabs filter), read: their sections; false when one isn't read whole or none
  * shows. */
@@ -10207,13 +10513,15 @@ static bool sidebar_category_read(bContext *C,
                                   const std::string &category,
                                   std::string &r_sections,
                                   const bool partial,
-                                  bool *r_addon_not_whole)
+                                  bool *r_addon_not_whole,
+                                  ScrArea *in_area)
 {
   if (r_addon_not_whole) {
     *r_addon_not_whole = false;
   }
-  ScrArea *area = nullptr;
-  ARegion *region = main_sidebar(win, &area);
+  ScrArea *area = in_area;
+  ARegion *region = in_area ? BKE_area_find_region_type(in_area, RGN_TYPE_UI) :
+                              main_sidebar(win, &area);
   if (region == nullptr || region->runtime->type == nullptr || category.empty()) {
     return false;
   }
@@ -10226,6 +10534,11 @@ static bool sidebar_category_read(bContext *C,
       if (pt.parent != nullptr || !STREQ(pt.category, category.c_str())) {
         continue;
       }
+      if (pt.flag & PANEL_TYPE_INSTANCED) {
+        /* -=S=- (interface, 12-12) One per item of a list, drawn with its item (the Graph Editor's
+         * modifiers): Blender's `panel_add_check` leaves them out too; drawn bare they crash. */
+        continue;
+      }
       if (!sidebar_panel_in_mode(C, area, pt)) {
         continue;
       }
@@ -10236,6 +10549,7 @@ static bool sidebar_category_read(bContext *C,
         continue;
       }
       const ReadPanel read = layout_reader_read_panel(C, &pt, region->winx > 100 ? region->winx : 500);
+      sidebar_panel_shows()[pt.idname] = read.whole && !read.section_json.empty();
       {
         /* (Each panel's reading, traced when it changes.) */
         static std::map<std::string, std::string> last;
@@ -10257,7 +10571,9 @@ static bool sidebar_category_read(bContext *C,
         if (r_addon_not_whole && pt.owner_id[0]) {
           *r_addon_not_whole = true;
         }
-        if (partial) {
+        /* -=S=- (interface, 12-16: the user's rule of 12-14) In any other editor's sidebar a
+         * panel not read whole is left out of Touch: not shown, not named (Desktop keeps it). */
+        if (partial && in_area == nullptr) {
           /* -=S=- (interface, 12-09) The 3D view's own sidebar shows what it reads whole, and
            * names each panel it doesn't yet (#view3d_sidebar_view): nothing Blender-drawn. */
           r_sections += std::string(r_sections.empty() ? "" : ", ") + "{\"id\": " +
@@ -10478,7 +10794,10 @@ static const char *native_set_for_region(bContext *C, wmWindow *win, ScrArea *ar
     }
     std::shared_ptr<const PanelSetDesc> desc = panel_set_get(set);
     const Roots roots = roots_from_context(C);
-    if (desc->sections.empty() || !desc->needs.evaluate(RnaResolver(roots, PointerRNA()))) {
+    /* -=S=- (editors, 12-12) An area sidebar set's sections are read at its refresh. */
+    if ((desc->sections.empty() && !STRPREFIX(set, k_area_sidebar_prefix)) ||
+        !desc->needs.evaluate(RnaResolver(roots, PointerRNA())))
+    {
       set = nullptr;
     }
     /* -=S=-: the user asked for Blender's layout of this tab, for its add-ons' panels. */
@@ -11262,7 +11581,10 @@ const char *tool_tab_panel_set(bContext *C, wmWindow *win, ScrArea *area, ARegio
     }
     std::shared_ptr<const PanelSetDesc> desc = panel_set_get(set);
     const Roots roots = roots_from_context(C);
-    if (desc->sections.empty() || !desc->needs.evaluate(RnaResolver(roots, PointerRNA()))) {
+    /* -=S=- (editors, 12-12) An area sidebar set's sections are read at its refresh. */
+    if ((desc->sections.empty() && !STRPREFIX(set, k_area_sidebar_prefix)) ||
+        !desc->needs.evaluate(RnaResolver(roots, PointerRNA())))
+    {
       set = nullptr;
     }
   });
@@ -11319,6 +11641,10 @@ void *panel_popover_view_in(const char *panel_set, wmWindow *win, ScrArea *area,
   if (C == nullptr || win == nullptr || area == nullptr || region == nullptr) {
     return nullptr;
   }
+  if (STRPREFIX(panel_set, k_area_sidebar_prefix)) {
+    /* -=S=- (interface, 12-12) Read at each refresh: an empty set of that name. */
+    panel_set_register(panel_set, R"({"root": "scene", "needs": "", "sections": []})");
+  }
   SHPanelHost *host = [[SHPanelHost alloc] initWithFrame:CGRectMake(0, 0, 340, 440)];
   host.panelSetName = @(panel_set);
   [host sk_setWin:win area:area region:region];
@@ -11329,6 +11655,15 @@ void *panel_popover_view_in(const char *panel_set, wmWindow *win, ScrArea *area,
   /* Handed over retained: the hosts table holds it weakly, so without this the host was freed
    * as this returns and the popover got a dead view. */
   return (__bridge_retained void *)host;
+}
+
+void panel_popover_height_limit(void *host, const double max_height)
+{
+  /* -=S=- (editors, 12-12) */
+  id view = (__bridge id)host;
+  if ([view isKindOfClass:SHPanelHost.class]) {
+    ((SHPanelHost *)view).popoverMaxHeight = CGFloat(max_height);
+  }
 }
 
 void main_loop_tick(bContext *C)
@@ -11428,6 +11763,7 @@ void main_loop_tick(bContext *C)
   number_pad_request_if_asked(C);
   popups_check_tick(C);
   files_sheet_watch(C); /* -=S=- */
+  render_output_watch(C); /* -=S=- (usd, 12-15, issue 6) */
   workspaces_check_tick(C);
   dock_check_tick(C);
   poll_buttons_tick(C);

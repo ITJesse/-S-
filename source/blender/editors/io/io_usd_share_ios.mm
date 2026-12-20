@@ -31,6 +31,8 @@
 #  include "BKE_main.hh"
 #  include "BKE_report.hh"
 
+#  include "ED_sharit_frame.hh"
+
 #  include "RNA_access.hh"
 #  include "RNA_define.hh"
 
@@ -118,6 +120,11 @@ static wmOperatorStatus usd_share_exec(bContext *C, wmOperator *op)
   wmOperatorType *ot = WM_operatortype_find("WM_OT_usd_export", false);
   PointerRNA props_ptr = WM_operator_properties_create_ptr(ot);
   RNA_string_set(&props_ptr, "filepath", filepath);
+  /* -=S=- (usd, 12-15, issue 39): the exporter runs here, at once: its wait first. */
+  {
+    const std::string line = "Exporting \u201c" + std::string(BLI_path_basename(filepath)) + "\u201d";
+    ed::sharit::work_wait_begin_now(C, line.c_str(), "Export finished");
+  }
   const wmOperatorStatus status = WM_operator_name_call_ptr(
       C, ot, wm::OpCallContext::ExecDefault, &props_ptr, nullptr);
   WM_operator_properties_free(&props_ptr);

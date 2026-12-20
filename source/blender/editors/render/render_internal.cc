@@ -50,6 +50,7 @@
 
 #include "ED_render.hh"
 #include "ED_screen.hh"
+#include "ED_sharit_frame.hh" /* -=S=- */
 #include "ED_util.hh"
 
 #include "RE_engine.h"
@@ -671,6 +672,9 @@ static void render_endjob(void *rjv)
     render_image_restore_scene_and_layer(rj);
   }
 
+  /* -=S=- (usd, 12-16): the render's wait is told whether it failed. */
+  ed::sharit::render_wait_ended(rj->reports);
+
   /* XXX render stability hack */
   G.is_rendering = false;
   WM_main_add_notifier(NC_SCENE | ND_RENDER_RESULT, nullptr);
@@ -866,6 +870,9 @@ static wmOperatorStatus screen_render_invoke(bContext *C, wmOperator *op, const 
     return OPERATOR_CANCELLED;
   }
 
+  /* -=S=- (usd, 12-15, issue 6): the kind of render a button started, for Save to Photos. */
+  ed::sharit::render_started_note(is_animation);
+
   if (!is_animation && is_write_still && BKE_imtype_is_movie(scene->r.im_format.imtype)) {
     BKE_report(
         op->reports, RPT_ERROR, "Cannot write a single file with an animation format selected");
@@ -1001,6 +1008,9 @@ static wmOperatorStatus screen_render_invoke(bContext *C, wmOperator *op, const 
 
   /* Pause viewport render engines for the duration of the final render. */
   ED_render_view3d_auto_pause(bmain, true);
+
+  /* -=S=- (usd, 12-16): the wait for a render on the GPU, up before the job's thread exists. */
+  ed::sharit::render_wait_begin(C, scene, is_animation, frame_start, frame_end);
 
   WM_jobs_start(CTX_wm_manager(C), wm_job);
 

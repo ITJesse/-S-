@@ -142,7 +142,18 @@ ScrArea *render_view_open(bContext *C, int mx, int my, ReportList *reports)
     return nullptr;
   }
 
-  if (U.render_display_type == USER_RENDER_DISPLAY_WINDOW) {
+  /* -=S=- (editors, 12-15: "Fix them first") In Touch a render never opens Blender's temporary
+   * window (its header and editor-type button were Blender-drawn in a floating panel): "New
+   * Window" shows it as "Full Screen" does, the Image Editor as the main editor with its native
+   * header, whose Back (`screen.back_to_previous`) returns. Desktop keeps the window. */
+  int display_type = U.render_display_type;
+  if (display_type == USER_RENDER_DISPLAY_WINDOW &&
+      U.interface_style.style == USER_INTERFACE_STYLE_TOUCH)
+  {
+    display_type = USER_RENDER_DISPLAY_SCREEN;
+  }
+
+  if (display_type == USER_RENDER_DISPLAY_WINDOW) {
     int sizex, sizey;
     BKE_render_resolution(&scene->r, false, &sizex, &sizey);
 
@@ -198,7 +209,7 @@ ScrArea *render_view_open(bContext *C, int mx, int my, ReportList *reports)
       sima->flag |= SI_PREVSPACE;
     }
   }
-  else if (U.render_display_type == USER_RENDER_DISPLAY_SCREEN) {
+  else if (display_type == USER_RENDER_DISPLAY_SCREEN) {
     area = CTX_wm_area(C);
 
     /* If the active screen is already in full-screen mode, skip this and
@@ -232,7 +243,15 @@ ScrArea *render_view_open(bContext *C, int mx, int my, ReportList *reports)
     if (area == nullptr) {
       /* find largest open non-image area */
       area = biggest_non_image_area(C);
-      if (area) {
+      if (area && display_type == USER_RENDER_DISPLAY_AREA && !area->full &&
+          U.interface_style.style == USER_INTERFACE_STYLE_TOUCH)
+      {
+        /* -=S=- (editors, 12-15) Render In = Image Editor with no Image Editor to show it in:
+         * in Touch the same view as Full Screen, so the header's Back returns (Blender's way
+         * back from a replaced area is Esc, which a touch has not). */
+        area = ED_screen_full_newspace(C, area, SPACE_IMAGE);
+      }
+      else if (area) {
         ED_area_newspace(C, area, SPACE_IMAGE, true);
         sima = area->spacedata.first_as<SpaceImage>();
 

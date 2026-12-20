@@ -245,6 +245,11 @@ enum GHOST_TIOSTouchFlags {
   GHOST_kIOSTouchContact = (1 << 4),
   /** A finger drag that started mostly up or down (else mostly sideways). */
   GHOST_kIOSTouchVertical = (1 << 5),
+  /** -=S=- (12-16): a middle or right button held by the Apple Pencil's squeeze with Shift or
+   * Ctrl (#GHOST_kIOSInputMiddleButton, #GHOST_kIOSInputRightButton): Blender takes the
+   * modifier that chose the button off the press and the release, as its own Emulate 3 Button
+   * Mouse takes Alt off (`wm_eventemulation`). */
+  GHOST_kIOSTouchSqueeze = (1 << 6),
 };
 
 static const GHOST_TabletData GHOST_TABLET_DATA_NONE = {
@@ -844,6 +849,12 @@ enum GHOST_TIOSInputAction {
    * (#GHOST_TEventTrackpadData::holdAlt): a running transform's navigation. */
   GHOST_kIOSInputPanTwoFingersAlt,
   GHOST_kIOSInputZoomAlt,
+  /** -=S=- (12-16) The Pencil's squeeze with Shift held: Blender's middle button, pressed when
+   * the squeeze begins, held while the Pencil hovers (the cursor follows it: a middle drag),
+   * released when the squeeze ends or the hover does. A quick squeeze is a middle click. */
+  GHOST_kIOSInputMiddleButton,
+  /** -=S=- (12-16) As #GHOST_kIOSInputMiddleButton with Ctrl held: Blender's right button. */
+  GHOST_kIOSInputRightButton,
 };
 
 /** Game controller buttons, bits of #GHOST_GamepadState::buttons. */

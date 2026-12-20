@@ -208,6 +208,8 @@ GHOST_TSuccess GHOST_System::removeEventConsumer(GHOST_IEventConsumer *consumer)
 #ifdef WITH_APPLE_CROSSPLATFORM
 /* SHARiT (iOS): an event pushed asks for the main loop's next turn (`GHOST_SystemIOS.mm`). */
 extern "C" void GHOST_iosLoopWakeEvent(int type);
+/* -=S=- (gp-measure): a recorded Pencil stroke's events (`GHOST_PencilRecordIOS.mm`). */
+extern "C" void GHOST_iosPencilRecordEvent(const GHOST_IEvent *event);
 #endif
 
 GHOST_TSuccess GHOST_System::pushEvent(std::unique_ptr<const GHOST_IEvent> event)
@@ -216,6 +218,7 @@ GHOST_TSuccess GHOST_System::pushEvent(std::unique_ptr<const GHOST_IEvent> event
   if (event_manager_) {
 #ifdef WITH_APPLE_CROSSPLATFORM
     const GHOST_TEventType type = event->getType();
+    GHOST_iosPencilRecordEvent(event.get()); /* -=S=- */
 #endif
     success = event_manager_->pushEvent(std::move(event));
 #ifdef WITH_APPLE_CROSSPLATFORM

@@ -355,7 +355,7 @@ string(APPEND PLATFORM_CFLAGS " -pipe -funsigned-char -fno-strict-aliasing -ffp-
 if(WITH_APPLE_CROSSPLATFORM)
   # Link different frameworks for iOS
   set(PLATFORM_LINKFLAGS
-    "-fexceptions -framework CoreServices -framework Foundation -framework IOKit -framework UIKit -framework AudioToolbox -framework AVFAudio -framework CoreAudio -framework Metal -framework MetalKit -framework QuartzCore -framework ImageIO -framework GameController -framework CoreBluetooth -framework CoreGraphics -framework CoreText -framework UniformTypeIdentifiers"
+    "-fexceptions -framework CoreServices -framework Foundation -framework IOKit -framework UIKit -framework AudioToolbox -framework AVFAudio -framework CoreAudio -framework Metal -framework MetalKit -framework QuartzCore -framework ImageIO -framework GameController -framework CoreBluetooth -framework CoreGraphics -framework CoreText -framework UniformTypeIdentifiers -framework PhotosUI -framework Photos"
   )
 else()
   set(PLATFORM_LINKFLAGS "\

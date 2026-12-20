@@ -14,10 +14,12 @@ Blender 5.3 on the iPad, in one place: what -=S=- changes compared with Blender,
 
 **The whole guide as one file:** [S-Guide.pdf](S-Guide.pdf) (to read offline or print) and [S-Guide.html](S-Guide.html) (one page, works offline; download it and open it in a browser).
 
-**In the app:** Help > -=S=- Guide (from beta 1.05; it opens this page).
+**In the app:** Help > -=S=- Guide (since beta 1.05; it opens this page).
+
+**What is new:** in every chapter, what is new in beta 1.05 (the current release) is <mark>highlighted like this</mark>. Chapter 1 lists every change with the beta that brought it.
 
 > Something wrong or missing? [Report it](https://github.com/arshlevon/-S-/issues/new) with the chapter's name.
 
 ## Updating the guide
 
-The chapters are plain Markdown in this folder; edit them directly. The icon map (chapter 2) and the one-file versions are made by `tools/sharit/guide/build_guide.sh`, which draws the icons from the app's own icon files, reads the pies straight from the app's source, and rebuilds `02-icon-map.md`, `S-Guide.html` and `S-Guide.pdf`. It needs a Mac with Python 3, Xcode's `swift` and Google Chrome (for the PDF).
+The chapters are plain Markdown in this folder; edit them directly. The icon map (chapter 2) and the one-file versions are made by `tools/sharit/guide/build_guide.sh`, which draws the icons from the app's own icon files, reads the pies straight from the app's source, and rebuilds `02-icon-map.md`, `S-Guide.html` and `S-Guide.pdf`. It needs a Mac with Python 3, Xcode's `swift` and Google Chrome (for the PDF). Wrap an item that is new in the current release in `<mark>` and `</mark>`, with its release tag after it, so it shows highlighted on GitHub, in the HTML and in the PDF.

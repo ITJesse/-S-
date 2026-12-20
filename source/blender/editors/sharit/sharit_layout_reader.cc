@@ -27,12 +27,15 @@
 #include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
+#include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "BLT_translation.hh"
 
 #include "BKE_context.hh"
+#include "BKE_lib_id.hh" /* -=S=- (interface, 12-15) #BKE_id_owner_get */
 #include "BLI_listbase.hh"
 #include "BKE_screen.hh"
 
@@ -53,6 +56,7 @@
 
 #include "interface_intern.hh"
 
+#include "sharit_internal.hh"
 #include "sharit_layout_reader.hh"
 #include "sharit_panel_bind.hh"
 
@@ -187,6 +191,11 @@ struct ReadRow {
    * on one line are one row of buttons, as Blender lays them out. */
   bool op = false;
   float ymin = 0.0f, ymax = 0.0f;
+  /** -=S=- (interface, 12-16) Its place is known (`ymin`, `ymax`), and what a part's header
+   * needs of it: its text, a setting's path, whether it is a plain label or a check box. */
+  bool placed = false;
+  std::string text, path;
+  bool is_label = false, is_bool = false;
 };
 
 /** `template_ID`'s browse button (its menu Blender's `id_search_menu`, a static function: known
@@ -205,6 +214,28 @@ static bool is_id_browse(const ui::Button &but)
   }
   Dl_info info = {};
   if (dladdr(fn, &info) && info.dli_sname && strstr(info.dli_sname, "id_search_menu")) {
+    known = fn;
+    return true;
+  }
+  return false;
+}
+
+/** -=S=- (interface, 12-15) `template_search`'s browse button (an Action's Slot: its menu is
+ * Blender's `template_search_menu`, a static function, known as #is_id_browse knows its own). */
+static bool is_search_browse(const ui::Button &but)
+{
+  static void *known = nullptr;
+  if (but.type != ui::ButtonType::Block || but.block_create_func == nullptr ||
+      but.func_argN == nullptr)
+  {
+    return false;
+  }
+  void *fn = reinterpret_cast<void *>(but.block_create_func);
+  if (known) {
+    return fn == known;
+  }
+  Dl_info info = {};
+  if (dladdr(fn, &info) && info.dli_sname && strstr(info.dli_sname, "template_search_menu")) {
     known = fn;
     return true;
   }
@@ -389,7 +420,60 @@ static std::string icon_toggles_row(const ui::Block &block,
 
 /** `pt` laid out `width_px` wide in the context `C` has now, as Blender lays it out (nothing is
  * drawn); the caller frees it. */
-static ui::Block *panel_block_make(bContext *C, PanelType *pt, const int width_px)
+/** -=S=- (interface, 12-16) `pt` and its child panels as Blender lays a popover out
+ * (`paneltype_draw_impl`): every child panel is a part that opens and closes, named by the
+ * panel, closed at first when the panel is (`DEFAULT_CLOSED`), with the child's header in the
+ * part's header. In a block of the reader's own Blender draws the children as plain rows, and
+ * nothing says where one begins. */
+static void panel_tree_draw(bContext *C, PanelType *pt, ui::Layout *layout, const bool header)
+{
+  ui::Layout *body = layout;
+  if (header) {
+    ui::Block *block = layout->block();
+    const size_t before = block->buttons_ptrs.size();
+    ui::PanelLayout part = layout->panel(C, pt->idname, pt->flag & PANEL_TYPE_DEFAULT_CLOSED);
+    const char *label = CTX_IFACE_(pt->translation_context, pt->label);
+    if (pt->draw_header) {
+      Panel *panel = BKE_panel_new(pt);
+      panel->flag = PNL_POPOVER;
+      panel->layout = part.header;
+      pt->draw_header(C, panel);
+      panel->layout = nullptr;
+      BKE_panel_free(panel);
+    }
+    bool labeled = false;
+    for (size_t i = before; i < block->buttons_ptrs.size(); i++) {
+      labeled |= !block->buttons_ptrs[i]->str.empty();
+    }
+    if (!labeled && label[0]) {
+      part.header->label(label, ICON_NONE);
+    }
+    body = part.body;
+  }
+  if (body == nullptr) {
+    return; /* (Closed: #panel_block_make_open opens it and draws again.) */
+  }
+  if (pt->draw) {
+    Panel *panel = BKE_panel_new(pt);
+    panel->flag = PNL_POPOVER;
+    panel->layout = body;
+    pt->draw(C, panel);
+    panel->layout = nullptr;
+    BKE_panel_free(panel);
+  }
+  for (LinkData &link : pt->children) {
+    PanelType *child = static_cast<PanelType *>(link.data);
+    if (child->poll == nullptr || child->poll(C, child)) {
+      panel_tree_draw(C, child, body, true);
+    }
+  }
+}
+
+static ui::Block *panel_block_make(bContext *C,
+                                   PanelType *pt,
+                                   const int width_px,
+                                   Panel *panel = nullptr,
+                                   const bool tree = false)
 {
   ui::Block *block = ui::block_begin(
       C, CTX_data_scene(C), CTX_wm_window(C), nullptr, "sharit_layout_reader", ui::EmbossType::Emboss);
@@ -397,6 +481,11 @@ static ui::Block *panel_block_make(bContext *C, PanelType *pt, const int width_p
    * Blender's region blocks, as the Outliner's reader does.) */
   block->flag &= ~ui::BLOCK_LOOP;
   block->auto_open = false;
+  /* -=S=- (interface, 12-11) A panel of its own for the block, as a region's panel has: a panel
+   * that lays out a part that opens and closes (`layout.panel()`, Blender's layout panels) keeps
+   * its open state in the block's panel, and with none the app crashed (the Node Editor's
+   * sidebar, Node > Properties). Freed with the block (#panel_block_free). */
+  block->panel = panel ? panel : BKE_panel_new(pt);
   const uiStyle *style = ui::style_get_dpi();
   ui::Layout &layout = ui::block_layout(block,
                                         ui::LayoutDirection::Vertical,
@@ -407,9 +496,263 @@ static ui::Block *panel_block_make(bContext *C, PanelType *pt, const int width_p
                                         0,
                                         0,
                                         style);
-  ui::UI_paneltype_draw(C, pt, &layout);
+  if (tree) {
+    panel_tree_draw(C, pt, &layout, false);
+  }
+  else {
+    ui::UI_paneltype_draw(C, pt, &layout);
+  }
   ui::block_layout_resolve(block);
   return block;
+}
+
+/** Frees a block of #panel_block_make and its panel. */
+static void panel_block_free(bContext *C, ui::Block *block)
+{
+  Panel *panel = block->panel;
+  block->panel = nullptr;
+  ui::block_free(C, block);
+  if (panel) {
+    BKE_panel_free(panel);
+  }
+}
+
+/** The panel laid out a part that opens and closes (`layout.panel()`): the reader shows no such
+ * part yet, and a closed one's rows aren't in the block at all. */
+static bool panel_block_has_layout_panels(const ui::Block &block)
+{
+  return block.panel && block.panel->runtime &&
+         !block.panel->runtime->layout_panels.headers.is_empty();
+}
+
+/** #panel_block_make with every part that opens and closes opened (the reader's rows and
+ * #layout_reader_with_panel_block's button indices are the same block's). */
+static ui::Block *panel_block_make_open(bContext *C,
+                                        PanelType *pt,
+                                        const int width_px,
+                                        bool *r_closed_data_part,
+                                        const bool tree = false,
+                                        std::set<std::string> *r_closed_at_first = nullptr)
+{
+  ui::Block *block = panel_block_make(C, pt, width_px, nullptr, tree);
+  *r_closed_data_part = false;
+  /* -=S=- (interface, 12-12) Its parts that open and close (`layout.panel(idname)`, the paint
+   * brushes' Color Jitter, Advanced...): their open state is the reader's own panel's
+   * (`LayoutPanelState`, nobody's data), so every part is opened and the panel drawn again, and a
+   * part a part opens too, until none is closed (a closed part's rows aren't in the block). The
+   * parts' headers are labels and settings as any row, their rows follow: the whole panel. A part
+   * whose state is someone's data (`layout.panel_prop`) is not opened: not whole when closed. */
+  for (int pass = 0; pass < 8 && panel_block_has_layout_panels(*block); pass++) {
+    bool opened = false;
+    *r_closed_data_part = false;
+    for (const LayoutPanelHeader &header : block->panel->runtime->layout_panels.headers) {
+      PointerRNA owner = header.open_owner_ptr;
+      if (owner.data == nullptr || RNA_boolean_get(&owner, header.open_prop_name.c_str())) {
+        continue;
+      }
+      if (owner.type == RNA_LayoutPanelState) {
+        /* (The reader's own temporary panel's state, not anyone's data, and gone with the block:
+         * set as Blender sets it, `BKE_panel_layout_panel_state_ensure`; no door, no undo.) */
+        LayoutPanelState *state = static_cast<LayoutPanelState *>(owner.data);
+        state->flag |= LAYOUT_PANEL_STATE_FLAG_OPEN;
+        if (r_closed_at_first && state->idname) {
+          r_closed_at_first->insert(state->idname);
+        }
+        opened = true;
+      }
+      else {
+        *r_closed_data_part = true;
+      }
+    }
+    if (!opened) {
+      break;
+    }
+    Panel *panel = block->panel;
+    block->panel = nullptr;
+    ui::block_free(C, block);
+    panel->runtime->layout_panels.clear(); /* (This drawing's parts only.) */
+    block = panel_block_make(C, pt, width_px, panel, tree);
+  }
+  return block;
+}
+
+/** -=S=- (interface, 12-11) `ptr`, a button's data, as the editor's tool's stored settings for an
+ * operator: "tool_op:<operator>" (#resolve_data's root), "" when it is anything else. */
+static std::string tool_settings_data(const ui::Block &block, const PointerRNA &ptr)
+{
+  bContext *C = static_cast<bContext *>(block.evil_C);
+  if (C == nullptr || ptr.data == nullptr || ptr.type == nullptr ||
+      !RNA_struct_is_a(ptr.type, RNA_OperatorProperties))
+  {
+    return "";
+  }
+  const char *idname = RNA_struct_identifier(ptr.type);
+  if (idname == nullptr || WM_operatortype_find(idname, true) == nullptr) {
+    return "";
+  }
+  const std::string root = std::string("tool_op:") + idname;
+  const Roots roots = roots_from_context(C);
+  const PointerRNA stored = resolve_data(roots, root);
+  return stored.data == ptr.data ? root : "";
+}
+
+/** -=S=- (interface, 12-14) Where `target` is under `root`, as an RNA path from it ("" for the
+ * root itself, "scopes.histogram", "inputs[3]"): through its pointer settings that are not
+ * data-blocks, `depth` levels down, and a node's sockets. None: not there. */
+static std::optional<std::string> struct_path_under(PointerRNA &root,
+                                                    const void *target,
+                                                    const StructRNA *target_type,
+                                                    const int depth)
+{
+  if (root.data == nullptr || root.type == nullptr) {
+    return std::nullopt;
+  }
+  /* -=S=- (interface, 12-16) The same struct, not only the same address: a struct of settings
+   * can live at its owner's address (the File Browser's `params.filter_asset_id` is its
+   * `params`). By the address alone the Asset Browser's eight type filters were named as
+   * settings of `params`, which has none of them, and none showed. */
+  if (root.data == target &&
+      (target_type == nullptr || RNA_struct_is_a(root.type, target_type) ||
+       RNA_struct_is_a(target_type, root.type)))
+  {
+    return std::string();
+  }
+  if (depth <= 0) {
+    return std::nullopt;
+  }
+  std::optional<std::string> found;
+  RNA_STRUCT_BEGIN (&root, prop) {
+    const PropertyType type = RNA_property_type(prop);
+    const char *identifier = RNA_property_identifier(prop);
+    if (type == PROP_POINTER) {
+      StructRNA *to = RNA_property_pointer_type(&root, prop);
+      if (to == nullptr || RNA_struct_is_ID(to) || STREQ(identifier, "rna_type")) {
+        continue;
+      }
+      PointerRNA child = RNA_property_pointer_get(&root, prop);
+      if (const std::optional<std::string> rest = struct_path_under(
+              child, target, target_type, depth - 1)) {
+        found = rest->empty() ? std::string(identifier) : std::string(identifier) + "." + *rest;
+        break;
+      }
+    }
+    else if (type == PROP_COLLECTION && RNA_struct_is_a(root.type, RNA_Node) &&
+             (STREQ(identifier, "inputs") || STREQ(identifier, "outputs")))
+    {
+      int index = 0;
+      RNA_PROP_BEGIN (&root, item, prop) {
+        if (item.data == target) {
+          found = std::string(identifier) + "[" + std::to_string(index) + "]";
+          break;
+        }
+        index++;
+      }
+      RNA_PROP_END;
+      if (found) {
+        break;
+      }
+    }
+    else if (type == PROP_COLLECTION &&
+             ((RNA_struct_is_a(root.type, RNA_Driver) && STREQ(identifier, "variables")) ||
+              (RNA_struct_is_a(root.type, RNA_DriverVariable) && STREQ(identifier, "targets"))))
+    {
+      /* -=S=- (interface, 12-16) A driver's variables and a variable's targets (the Drivers
+       * editor's Driver panel): "driver.variables[1].targets[0]" under the active F-Curve. */
+      int index = 0;
+      RNA_PROP_BEGIN (&root, item, prop) {
+        PointerRNA child = item;
+        if (const std::optional<std::string> rest = struct_path_under(
+              child, target, target_type, depth - 1)) {
+          found = std::string(identifier) + "[" + std::to_string(index) + "]" +
+                  (rest->empty() ? "" : "." + *rest);
+          break;
+        }
+        index++;
+      }
+      RNA_PROP_END;
+      if (found) {
+        break;
+      }
+    }
+  }
+  RNA_STRUCT_END;
+  return found;
+}
+
+/** -=S=- (interface, 12-14) A setting Blender gives no path from a data-block (its struct has
+ * none: a keyframe, a driver, an editor's scopes, a clip's proxy; or its data-block is another's
+ * own: a material's node tree), named from what the editor's panels are about instead: the
+ * context's roots (`sharit_panel_bind.cc`: the active node, the active F-Curve and keyframe, the
+ * editor's space, the preferences), the setting's data-block and the way down from there, or
+ * the data-block that owns the setting's own (a material for its node tree).
+ * Found again by that name each time it is used, so a row follows the active node or keyframe.
+ * False: no name. */
+static bool context_setting_name(bContext *C,
+                                 const PointerRNA &ptr,
+                                 PropertyRNA *prop,
+                                 std::string *r_data,
+                                 std::string *r_path)
+{
+  if (C == nullptr || ptr.data == nullptr || prop == nullptr) {
+    return false;
+  }
+  const Roots roots = roots_from_context(C);
+  const std::pair<const char *, PointerRNA> named[] = {
+      {"active_node", roots.active_node},
+      {"active_keyframe", roots.active_keyframe},
+      {"active_fcurve", roots.active_fcurve},
+      {"space", roots.space},
+      {"preferences", roots.preferences},
+  };
+  const std::string identifier = RNA_property_identifier(prop);
+  for (const auto &[name, pointer] : named) {
+    PointerRNA root = pointer;
+    if (const std::optional<std::string> under = struct_path_under(
+            root, ptr.data, ptr.type, 3)) {
+      *r_data = under->empty() ? std::string(name) : std::string(name) + "." + *under;
+      *r_path = identifier;
+      return true;
+    }
+  }
+  if (ID *own = ptr.owner_id; own != nullptr && (own->flag & ID_FLAG_EMBEDDED_DATA)) {
+    /* Another data-block's own (a material's node tree): from its owner, through the owner's
+     * setting that holds it ("node_tree"), then Blender's path inside it. */
+    ID *owner = BKE_id_owner_get(own);
+    const std::string data = id_data_path(owner);
+    PointerRNA inside = ptr;
+    const std::optional<std::string> rest = RNA_path_from_ID_to_property(&inside, prop);
+    if (owner != nullptr && !data.empty() && rest && !rest->empty()) {
+      PointerRNA root = RNA_id_pointer_create(owner);
+      const char *holder = nullptr;
+      RNA_STRUCT_BEGIN (&root, held) {
+        if (RNA_property_type(held) == PROP_POINTER &&
+            RNA_property_pointer_get(&root, held).data == own)
+        {
+          holder = RNA_property_identifier(held);
+          break;
+        }
+      }
+      RNA_STRUCT_END;
+      if (holder != nullptr) {
+        *r_data = data;
+        *r_path = std::string(holder) + "." + *rest;
+        return true;
+      }
+    }
+    return false;
+  }
+  if (const std::string data = id_data_path(ptr.owner_id); !data.empty()) {
+    PointerRNA root = RNA_id_pointer_create(ptr.owner_id);
+    if (const std::optional<std::string> under = struct_path_under(
+            root, ptr.data, ptr.type, 3)) {
+      if (!under->empty()) {
+        *r_data = data;
+        *r_path = *under + "." + identifier;
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 std::string layout_reader_json_string(const std::string &s)
@@ -424,12 +767,36 @@ ReadPanel layout_reader_read_panel(bContext *C, PanelType *pt, const int width_p
     out.whole = false;
     return out;
   }
-  ui::Block *block = panel_block_make(C, pt, width_px);
+  bool closed_data_part = false;
+  ui::Block *block = panel_block_make_open(C, pt, width_px, &closed_data_part);
   out = layout_reader_read_block(*block,
                                  pt->idname,
                                  CTX_IFACE_(pt->translation_context, pt->label),
                                  pt->flag & PANEL_TYPE_DEFAULT_CLOSED);
-  ui::block_free(C, block);
+  /* (A part closed on its data, `layout.panel_prop`: #layout_reader_read_block says so.) */
+  panel_block_free(C, block);
+  return out;
+}
+
+ReadPanel layout_reader_read_popover(bContext *C,
+                                     PanelType *pt,
+                                     const std::string &id,
+                                     const int width_px)
+{
+  ReadPanel out;
+  if (C == nullptr || pt == nullptr || pt->draw == nullptr) {
+    out.whole = false;
+    return out;
+  }
+  bool closed_data_part = false;
+  std::set<std::string> closed_at_first;
+  ui::Block *block = panel_block_make_open(
+      C, pt, width_px, &closed_data_part, true, &closed_at_first);
+  ReadOptions options;
+  options.parts = true;
+  options.closed_parts = &closed_at_first;
+  out = layout_reader_read_block(*block, id, "", false, options);
+  panel_block_free(C, block);
   return out;
 }
 
@@ -441,9 +808,10 @@ bool layout_reader_with_panel_block(bContext *C,
   if (C == nullptr || pt == nullptr || pt->draw == nullptr) {
     return false;
   }
-  ui::Block *block = panel_block_make(C, pt, width_px);
+  bool closed_data_part = false;
+  ui::Block *block = panel_block_make_open(C, pt, width_px, &closed_data_part);
   fn(*block);
-  ui::block_free(C, block);
+  panel_block_free(C, block);
   return true;
 }
 
@@ -517,12 +885,14 @@ bool layout_reader_button_apply(bContext *C,
       return;
     }
     ui::Button *but = block.buttons_ptrs[index].get();
-    if (but->poin == nullptr || but->rnaprop != nullptr || (but->flag & ui::BUT_DISABLED) ||
-        blender_button_is_number(*but) != number)
+    /* -=S=- (interface, 12-16) A push button with a function of its own: pressed as it is. */
+    const bool press = but->type == ui::ButtonType::But && but->poin == nullptr;
+    if ((but->poin == nullptr && !press) || but->rnaprop != nullptr ||
+        (but->flag & ui::BUT_DISABLED) || blender_button_is_number(*but) != number)
     {
       return;
     }
-    if (!number && (ui::button_is_pushed(but) != 0) == (value != 0.0)) {
+    if (!press && !number && (ui::button_is_pushed(but) != 0) == (value != 0.0)) {
       ran = true; /* (Pressed as asked already.) */
       return;
     }
@@ -547,10 +917,70 @@ bool layout_reader_button_apply(bContext *C,
   return ran;
 }
 
+/** -=S=- (interface, 12-16) See #read_first_unbound. */
+static std::string section_first_unbound(const Roots &roots,
+                                         const SectionDesc &section,
+                                         const PointerRNA &parent)
+{
+  const PointerRNA data = section.data.empty() ? parent : resolve_data(roots, section.data);
+  if (data.data == nullptr) {
+    return "rows whose data is not found again [" + section.data + "]";
+  }
+  auto row_lost = [&](const RowDesc &rd) -> std::string {
+    if (ELEM(rd.kind, RowKind::Property, RowKind::IDPicker) && !rd.prop.empty() &&
+        !resolve_property(roots, data, rd.prop, -1).valid())
+    {
+      return "a setting not found again by its name [" +
+             (section.data.empty() ? "" : section.data + ".") + rd.prop +
+             (rd.text.empty() ? "" : ", '" + rd.text + "'") + "] (" +
+             resolve_property_why_not(roots, data, rd.prop) + ")";
+    }
+    return "";
+  };
+  for (const RowDesc &rd : section.rows) {
+    if (const std::string lost = row_lost(rd); !lost.empty()) {
+      return lost;
+    }
+    for (const RowDesc &segment : rd.segments) {
+      if (const std::string lost = row_lost(segment); !lost.empty()) {
+        return lost;
+      }
+    }
+  }
+  for (const SectionDesc &child : section.children) {
+    if (const std::string lost = section_first_unbound(roots, child, data); !lost.empty()) {
+      return lost;
+    }
+  }
+  return "";
+}
+
+/** -=S=- (interface, 12-16: the master's guard) The first thing of a read section that would
+ * not show: a section whose data does not resolve (the host hides it without a word), a setting
+ * its data does not have (the host builds no row for it). Empty: every row is found again. */
+static std::string read_first_unbound(bContext *C, const std::string &section_json)
+{
+  const std::shared_ptr<PanelSetDesc> desc = panel_set_parse(
+      "sharit_reader_guard",
+      "{\"root\": \"scene\", \"needs\": \"\", \"sections\": [" + section_json + "]}");
+  if (desc == nullptr) {
+    return "rows the host cannot parse";
+  }
+  const Roots roots = roots_from_context(C);
+  const PointerRNA root = resolve_data(roots, "scene");
+  for (const SectionDesc &section : desc->sections) {
+    if (const std::string lost = section_first_unbound(roots, section, root); !lost.empty()) {
+      return lost;
+    }
+  }
+  return "";
+}
+
 ReadPanel layout_reader_read_block(const ui::Block &block_ref,
                                    const std::string &id,
                                    const std::string &title,
-                                   const bool closed)
+                                   const bool closed,
+                                   const ReadOptions &options)
 {
   ReadPanel out;
   const ui::Block *block = &block_ref;
@@ -562,10 +992,26 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
      * box, is the section's title already.) */
     if (!label.empty() && !(rows.empty() && label == title)) {
       rows.push_back({"", "{\"label\": " + json_string(label) + "}", ""});
+      rows.back().text = label;
+      rows.back().is_label = true;
+      if (label_but) {
+        rows.back().ymin = label_but->rect.ymin;
+        rows.back().ymax = label_but->rect.ymax;
+        rows.back().placed = true;
+      }
     }
     label.clear();
     label_but = nullptr;
   };
+  std::vector<std::string> wheels; /* -=S=- (interface, 12-12) Color wheels' row keys. */
+  /* -=S=- (interface, 12-12) A curve template (`template_curve_mapping`): its toolbar's buttons
+   * (zoom, clipping, tools) come before its curve, held here until it is known whether a curve
+   * row follows; after the curve row, the template's own buttons (the selected point's values, its
+   * handle types, presets) are the native curve's. */
+  std::vector<std::string> held_unread;
+  bool after_curve = false;
+  std::vector<PointerRNA> owners_seen; /* The structs whose settings were read, newest last. */
+  auto unread_held = [&](const std::string &kind) { held_unread.push_back(kind); };
   auto unread = [&](const std::string &what) {
     out.whole = false;
     if (std::find(out.unread.begin(), out.unread.end(), what) == out.unread.end()) {
@@ -579,12 +1025,77 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
   int template_row = -1;
   int64_t but_index = -1;
   int64_t skip_through = -1; /* (editors, 12-09: an icon toggles row's buttons, read already.) */
+  /* -=S=- (interface, 12-16) Every row keeps the place of the button it was read from (a part
+   * that opens and closes is known by its place, below). */
+  const ui::Button *placing_but = nullptr;
+  auto place_rows = [&]() {
+    for (auto it = rows.rbegin(); it != rows.rend() && !it->placed; ++it) {
+      if (placing_but) {
+        it->ymin = placing_but->rect.ymin;
+        it->ymax = placing_but->rect.ymax;
+      }
+      it->placed = true;
+    }
+  };
   for (const std::unique_ptr<ui::Button> &ptr : block->buttons_ptrs) {
     const ui::Button &but = *ptr;
+    place_rows();
+    placing_but = &but;
     out.buttons++;
     but_index++;
     if (but_index <= skip_through) {
       continue;
+    }
+    {
+      const bool own = but.rnaprop == nullptr && but.optype == nullptr &&
+                       but.type != ui::ButtonType::Label && !is_id_browse(but) &&
+                       !is_search_browse(but) &&
+                       !ui::button_paneltype_get(const_cast<ui::Button *>(&but)) &&
+                       !ui::button_menutype_get(const_cast<ui::Button *>(&but));
+      if (after_curve && own) {
+        continue; /* (The curve template's own button: the native curve's.) */
+      }
+      after_curve = false;
+      if (!own) {
+        for (const std::string &kind : held_unread) {
+          unread(kind);
+        }
+        held_unread.clear();
+      }
+      if (but.rnaprop && but.rnapoin.data &&
+          (owners_seen.empty() || owners_seen.back().data != but.rnapoin.data))
+      {
+        owners_seen.push_back(but.rnapoin);
+      }
+    }
+    if (but.type == ui::ButtonType::Curve && but.rnaprop == nullptr && but.poin != nullptr) {
+      /* The curve: a CurveMapping pointer of a struct read just before (the brush's falloff,
+       * `Brush.curve_distance_falloff`; a pressure curve), as a native curve row. */
+      std::string cdata, cpath;
+      for (auto it = owners_seen.rbegin(); it != owners_seen.rend() && cpath.empty(); ++it) {
+        PointerRNA owner = *it;
+        RNA_STRUCT_BEGIN (&owner, prop) {
+          if (RNA_property_type(prop) == PROP_POINTER &&
+              RNA_property_pointer_type(&owner, prop) == RNA_CurveMapping &&
+              RNA_property_pointer_get(&owner, prop).data == but.poin)
+          {
+            const std::optional<std::string> path = RNA_path_from_ID_to_property(&owner, prop);
+            cdata = id_data_path(owner.owner_id);
+            if (path && !cdata.empty()) {
+              cpath = *path;
+            }
+            break;
+          }
+        }
+        RNA_STRUCT_END;
+      }
+      if (!cpath.empty()) {
+        held_unread.clear();
+        flush_label();
+        rows.push_back({cdata, "{\"curve\": " + json_string(cpath) + "}", cdata + "|" + cpath});
+        after_curve = true;
+        continue;
+      }
     }
     if (template_but && same_line(*template_but, but) && but.rect.xmin >= template_but->rect.xmin) {
       if (but.optype) {
@@ -601,6 +1112,63 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
       continue; /* (The name field, the user count, fake user, the unlink X: the picker's own.) */
     }
     template_but = nullptr;
+    if (is_search_browse(but)) {
+      /* -=S=- (interface, 12-15) `template_search` (an Action's Slot under its Action): one
+       * picker row, the pointer setting with the collection its choices come from (the row
+       * form of Blender's `prop_search`). Read now, while the block lives, and not kept. */
+      /* Blender's `TemplateSearch` (`interface_template_search.cc`, private there) begins with
+       * `RNACollectionSearch` (`interface_intern.hh`): the pointer setting the menu sets and
+       * its property, then the collection its choices come from and its property. */
+      const char *arg = static_cast<const char *>(but.func_argN);
+      const size_t pair = sizeof(PointerRNA) + sizeof(PropertyRNA *);
+      PointerRNA target = *reinterpret_cast<const PointerRNA *>(arg);
+      PropertyRNA *target_prop = *reinterpret_cast<PropertyRNA *const *>(arg +
+                                                                         sizeof(PointerRNA));
+      const void *search_data = reinterpret_cast<const PointerRNA *>(arg + pair)->data;
+      PropertyRNA *search_prop = *reinterpret_cast<PropertyRNA *const *>(
+          arg + pair + sizeof(PointerRNA));
+      std::string data = target.data ? id_data_path(target.owner_id) : std::string();
+      std::optional<std::string> path = (target.data && target_prop) ?
+                                            RNA_path_from_ID_to_property(&target,
+                                                                         target_prop) :
+                                            std::nullopt;
+      if ((data.empty() || !path || path->empty()) && target.data && target_prop) {
+        std::string cdata, cpath;
+        if (context_setting_name(static_cast<bContext *>(block->evil_C), target,
+                                 target_prop, &cdata, &cpath))
+        {
+          data = cdata;
+          path = cpath;
+        }
+      }
+      /* (The choices are named beside the setting: the same struct's collection.) */
+      if (data.empty() || !path || path->empty() || search_prop == nullptr ||
+          search_data != target.data)
+      {
+        unread("a search menu with no path from its data-block");
+        flush_label();
+        continue;
+      }
+      /* (Read from the setting's own struct, which holds the collection too: the row's form
+       * of a path "relative to the row's data", `picker_search_collection`.) */
+      const std::string search = RNA_property_identifier(search_prop);
+      std::string text = RNA_property_ui_name(target_prop);
+      if (label_but && same_line(*label_but, but)) {
+        text = label;
+        label.clear();
+        label_but = nullptr;
+      }
+      flush_label();
+      rows.push_back({data,
+                      "{\"prop\": " + json_string(*path) + ", \"search\": " +
+                          json_string(search) + ", \"text\": " + json_string(text) + "}",
+                      data + "|" + *path + "|-1"});
+      /* (Its name field, New and unassign on its line are the picker's own, as a
+       * `template_ID`'s; no key is added to a setting's row.) */
+      template_but = &but;
+      template_row = -1;
+      continue;
+    }
     if (is_id_browse(but)) {
       /* The browse button's argument is Blender's `TemplateID` (`interface_template_id.cc`,
        * private there), which starts with the owner's pointer, then its property: read now,
@@ -608,10 +1176,27 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
       PointerRNA owner = *static_cast<const PointerRNA *>(but.func_argN);
       PropertyRNA *owner_prop = *reinterpret_cast<PropertyRNA *const *>(
           static_cast<const char *>(but.func_argN) + sizeof(PointerRNA));
-      const std::string data = id_data_path(owner.owner_id);
-      const std::optional<std::string> path = (owner.data && owner_prop) ?
-                                                  RNA_path_from_ID_to_property(&owner, owner_prop) :
-                                                  std::nullopt;
+      std::string data = id_data_path(owner.owner_id);
+      std::optional<std::string> path = (owner.data && owner_prop) ?
+                                            RNA_path_from_ID_to_property(&owner, owner_prop) :
+                                            std::nullopt;
+      if (!data.empty() && owner.data == nullptr && owner.type == RNA_AnimData && owner_prop) {
+        /* -=S=- (interface, 12-15) `template_action` on a data-block with no animation data yet
+         * (a typed pointer with no data, Blender's own way there): named as it will be. */
+        path = std::string("animation_data.") + RNA_property_identifier(owner_prop);
+      }
+      if (data.empty() || !path || path->empty()) {
+        /* -=S=- (interface, 12-15) Named from the context's roots or its data-block's owner (an
+         * Action of animation data, which has no path; a material's node tree's annotation). */
+        std::string cdata, cpath;
+        if (owner_prop != nullptr &&
+            context_setting_name(static_cast<bContext *>(block->evil_C), owner, owner_prop,
+                                 &cdata, &cpath))
+        {
+          data = cdata;
+          path = cpath;
+        }
+      }
       if (data.empty() || !path || path->empty()) {
         unread("a data-block picker with no path from its data-block");
         flush_label();
@@ -663,6 +1248,16 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
       const PropertyType type = RNA_property_type(but.rnaprop);
       const bool pointer_to_id = type == PROP_POINTER &&
                                  RNA_struct_is_ID(RNA_property_pointer_type(&rnapoin, but.rnaprop));
+      if (ELEM(but.type, ui::ButtonType::HsvCircle, ui::ButtonType::HsvCube) && type == PROP_FLOAT) {
+        /* -=S=- (interface, 12-12) A color wheel (`template_color_picker`): Blender draws the
+         * same color's field beside it (the paint brushes' `prop(..., "color")`), and that field's
+         * row opens the system color picker. Read when that row is there (checked below). */
+        const std::string wdata = id_data_path(rnapoin.owner_id);
+        const std::optional<std::string> wpath = RNA_path_from_ID_to_property(&rnapoin, but.rnaprop);
+        wheels.push_back(wdata.empty() || !wpath ? std::string() : wdata + "|" + *wpath + "|-1");
+        flush_label();
+        continue;
+      }
       if (!(ELEM(type, PROP_BOOLEAN, PROP_INT, PROP_FLOAT, PROP_ENUM, PROP_STRING) || pointer_to_id) ||
           ELEM(but.type, ui::ButtonType::ListBox, ui::ButtonType::ListRow, ui::ButtonType::ColorBand,
                ui::ButtonType::Curve, ui::ButtonType::CurveProfile, ui::ButtonType::HsvCube,
@@ -672,8 +1267,44 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
         flush_label();
         continue;
       }
-      const std::string data = id_data_path(rnapoin.owner_id);
-      const std::optional<std::string> path = RNA_path_from_ID_to_property(&rnapoin, but.rnaprop);
+      std::string data = id_data_path(rnapoin.owner_id);
+      std::optional<std::string> path = RNA_path_from_ID_to_property(&rnapoin, but.rnaprop);
+      if (data.empty() && rnapoin.owner_id == nullptr) {
+        /* -=S=- (interface, 12-11) A tool's own settings (the Active Tool panel's: Blender's
+         * `tool.operator_properties(...)`, kept in the editor's tool, no data-block): the tool
+         * root `tool_op:<operator>` names them (`sharit_panel_bind.cc`), when they are the ones the
+         * editor's tool keeps now. */
+        if (const std::string tool_data = tool_settings_data(*block, rnapoin); !tool_data.empty()) {
+          data = tool_data;
+          path = std::string(RNA_property_identifier(but.rnaprop));
+        }
+      }
+      if (!data.empty() && path && !path->empty() && rnapoin.owner_id) {
+        /* -=S=- (interface, 12-16) Blender's path from the data-block is checked: for a struct
+         * with no path of its own (the Clip Editor's `clip_user`, the space's, owned by the
+         * screen) it is the setting's name alone, which the data-block does not have; the
+         * guard below refused the Clip Editor's Proxy panel for it. Named from the context
+         * instead, when the path does not lead back to the setting. */
+        PointerRNA id_ptr = RNA_id_pointer_create(rnapoin.owner_id);
+        PointerRNA found_ptr;
+        PropertyRNA *found_prop = nullptr;
+        if (!RNA_path_resolve_property(&id_ptr, path->c_str(), &found_ptr, &found_prop) ||
+            found_prop != but.rnaprop || found_ptr.data != rnapoin.data)
+        {
+          data.clear();
+          path.reset();
+        }
+      }
+      if (data.empty() || !path || path->empty()) {
+        /* -=S=- (interface, 12-14) Named from the context's roots, when it is under one. */
+        std::string cdata, cpath;
+        if (context_setting_name(static_cast<bContext *>(block->evil_C), rnapoin, but.rnaprop,
+                                 &cdata, &cpath))
+        {
+          data = cdata;
+          path = cpath;
+        }
+      }
       if (data.empty() || !path || path->empty()) {
         unread("a setting with no path from its data-block");
         flush_label();
@@ -702,7 +1333,12 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
       while (!text.empty() && (text.back() == ' ' || text.back() == ':')) {
         text.pop_back();
       }
-      if (label_but && same_line(*label_but, but)) {
+      /* -=S=- (interface, 12-16) The label on its line names it only when it has no name of its
+       * own. A column's heading (`layout.column(heading="Playback")`) is a label on the line
+       * of the column's first control, which keeps its own text: the Timeline's Playback showed
+       * "Playback" for Limit to Frame Range and "Show" for Subframes. The heading stays a label
+       * row above. */
+      if (label_but && same_line(*label_but, but) && (text.empty() || text == "-")) {
         text = label;
         label.clear();
         label_but = nullptr;
@@ -723,6 +1359,9 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
       }
       json += "}";
       rows.push_back({data, json, key});
+      rows.back().text = text;
+      rows.back().path = *path;
+      rows.back().is_bool = type == PROP_BOOLEAN && !array;
       continue;
     }
     /* An operator. */
@@ -770,6 +1409,31 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
                         but.rect.ymin,
                         but.rect.ymax});
         continue;
+      }
+    }
+    /* -=S=- (interface, 12-12) An asset shelf's popover (`template_asset_shelf_popover`: Paint's
+     * Brush Asset): the shelf as SHARiT's built-in sets open it, `wm.call_asset_shelf_popover`
+     * with the shelf's name (the button's context, `asset_shelf_idname`), which the popups hook
+     * shows as the native shelf grid. The button's title is Blender's (the brush's name). */
+    if (but.context != nullptr) {
+      if (const PanelType *ppt = ui::button_paneltype_get(const_cast<ui::Button *>(&but));
+          ppt && STREQ(ppt->idname, "ASSETSHELF_PT_popover_panel"))
+      {
+        if (const std::optional<StringRefNull> shelf = CTX_store_string_lookup(
+                but.context, "asset_shelf_idname"))
+        {
+          flush_label();
+          rows.push_back({"",
+                          "{\"operator\": \"wm.call_asset_shelf_popover\", \"props\": {\"name\": " +
+                              json_string(*shelf) + "}, \"text\": " +
+                              json_string(but.str.empty() ? "-" : but.str) +
+                              ", \"icon\": \"BRUSH_DATA\"}",
+                          "",
+                          true,
+                          but.rect.ymin,
+                          but.rect.ymax});
+          continue;
+        }
       }
     }
     /* Not read. */
@@ -830,6 +1494,37 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
       rows.back().ymax = but.rect.ymax;
       continue;
     }
+    /* -=S=- (interface, 12-16) Blender's own push button: no property, no operator, a function
+     * of its own (the Drivers editor's Add Input Variable, a variable's delete, Update
+     * Dependencies; `graph_buttons.cc`). Read as a row that presses Blender's button
+     * (`layout_reader_button_apply`), named by its text, else by its tooltip. A disabled one
+     * stays unread. */
+    if (but.type == ui::ButtonType::But && but.poin == nullptr && but.rnaprop == nullptr &&
+        but.optype == nullptr && !(but.flag & ui::BUT_DISABLED) &&
+        (but.func || but.funcN || but.apply_func) &&
+        !ui::button_paneltype_get(const_cast<ui::Button *>(&but)) &&
+        !ui::button_menutype_get(const_cast<ui::Button *>(&but)))
+    {
+      std::string text = but.str;
+      if (text.empty() && !but.tip.is_empty()) {
+        text = but.tip;
+      }
+      if (!text.empty()) {
+        std::string json = "{\"blender_button\": " + std::to_string(but_index) +
+                           ", \"panel\": " + json_string(id) + ", \"text\": " +
+                           json_string(text) + ", \"press\": true";
+        if (but.str.empty()) {
+          json += ", \"icon_only\": true";
+        }
+        const std::string icon = reader_icon_name(but.icon);
+        if (!icon.empty()) {
+          json += ", \"icon\": " + json_string(icon);
+        }
+        /* (A row of its own: a row of buttons side by side holds operators only.) */
+        rows.push_back({"", json + "}", ""});
+        continue;
+      }
+    }
     if (ui::button_paneltype_get(const_cast<ui::Button *>(&but))) {
       unread("a popover");
     }
@@ -837,7 +1532,7 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
       unread("a list");
     }
     else if (but.func || but.funcN || but.apply_func) {
-      unread("a button with a function of its own");
+      unread_held("a button with a function of its own");
     }
     else {
       const char *name = but.type == ui::ButtonType::Image       ? "an image" :
@@ -852,18 +1547,27 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
                           dladdr(reinterpret_cast<void *>(but.block_create_func), &info) && info.dli_sname) ?
                              info.dli_sname :
                              "?";
-        unread("a block menu (" + but.str + ", " + fn + ")");
+        unread_held("a block menu (" + but.str + ", " + fn + ")");
       }
       else {
         unread(name ? name : "a control of kind " + std::to_string(int(but.type)));
       }
     }
   }
+  place_rows();
   flush_label();
-
-  if (rows.empty()) {
-    return out;
+  for (const std::string &kind : held_unread) {
+    unread(kind);
   }
+  for (const std::string &wheel : wheels) {
+    if (wheel.empty() || std::none_of(rows.begin(), rows.end(), [&](const ReadRow &r) {
+          return r.key == wheel;
+        }))
+    {
+      unread("a color wheel without its color's field");
+    }
+  }
+
   /* Operators on one line, one row of buttons (Blender's `row.operator(...)` calls: a preset's
    * menu with its + and -). */
   {
@@ -891,58 +1595,274 @@ ReadPanel layout_reader_read_block(const ui::Block &block_ref,
     }
     rows = std::move(merged);
   }
-  /* Sections by data: the first row's data is the section's; a run of rows of another goes in a
-   * sub-section of its own (no header); rows with no data (labels, operators) stay where they
-   * are. */
-  std::string section_data;
-  for (const ReadRow &r : rows) {
-    if (!r.data.empty()) {
-      section_data = r.data;
-      break;
-    }
-  }
-  std::string own_rows, children;
-  std::string run_data, run_rows;
-  int child_index = 0;
-  auto close_run = [&]() {
-    if (!run_rows.empty()) {
-      children += std::string(children.empty() ? "" : ", ") + "{\"id\": " +
-                  json_string(id + "_" + std::to_string(child_index++)) +
-                  ", \"hide_header\": true, \"data\": " + json_string(run_data) +
-                  ", \"rows\": [" + run_rows + "]}";
-    }
-    run_rows.clear();
-    run_data.clear();
+  /* -=S=- (interface, 12-16) The block's parts that open and close (`layout.panel()`; in a
+   * popover every child panel is one too, `paneltype_draw_impl`). A closed part's rows are not
+   * in the block at all, so a block with a closed part is never whole: the Outliner's Filter
+   * showed without Object Contents' nine filters and the Timeline's Playback without its nine
+   * Play In switches, and nothing said so. */
+  struct Part {
+    float h0 = 0.0f, h1 = 0.0f, b0 = 0.0f, b1 = 0.0f;
+    bool body = false, closed_at_first = false;
+    std::string name;
+    int parent = -1;
   };
-  for (const ReadRow &r : rows) {
-    if (r.data.empty() || r.data == section_data) {
-      if (!run_rows.empty() && !r.data.empty()) {
-        close_run();
+  std::vector<Part> parts;
+  if (block->panel && block->panel->runtime) {
+    const LayoutPanels &lp = block->panel->runtime->layout_panels;
+    std::vector<bool> taken(size_t(lp.bodies.size()), false);
+    int part_index = 0;
+    for (const LayoutPanelHeader &header : lp.headers) {
+      Part part;
+      part.h0 = std::min(header.start_y, header.end_y);
+      part.h1 = std::max(header.start_y, header.end_y);
+      PointerRNA owner = header.open_owner_ptr;
+      part.name = "part" + std::to_string(part_index++);
+      if (owner.data && owner.type == RNA_LayoutPanelState) {
+        const LayoutPanelState *state = static_cast<const LayoutPanelState *>(owner.data);
+        if (state->idname) {
+          part.name = state->idname;
+        }
       }
-      if (!run_rows.empty()) {
-        run_rows += ", " + r.json; /* (A label or operator inside another data's run.) */
+      if (owner.data && !RNA_boolean_get(&owner, header.open_prop_name.c_str())) {
+        std::string named;
+        for (const std::unique_ptr<ui::Button> &ptr : block->buttons_ptrs) {
+          const float mid = 0.5f * (ptr->rect.ymin + ptr->rect.ymax);
+          if (!ptr->str.empty() && mid >= part.h0 && mid <= part.h1) {
+            named = ptr->str;
+            break;
+          }
+        }
+        unread("a part that opens and closes, closed ['" +
+               (named.empty() ? part.name : named) + "']");
+        out.closed_part = true;
         continue;
       }
-      own_rows += std::string(own_rows.empty() ? "" : ", ") + r.json;
-      continue;
+      /* Its body: the nearest one below its header. */
+      int best = -1;
+      for (int i = 0; i < int(lp.bodies.size()); i++) {
+        const float top = std::max(lp.bodies[i].start_y, lp.bodies[i].end_y);
+        if (taken[size_t(i)] || top > part.h0 + 0.5f * float(UI_UNIT_Y)) {
+          continue;
+        }
+        if (best < 0 || top > std::max(lp.bodies[best].start_y, lp.bodies[best].end_y)) {
+          best = i;
+        }
+      }
+      if (best >= 0) {
+        taken[size_t(best)] = true;
+        part.b0 = std::min(lp.bodies[best].start_y, lp.bodies[best].end_y);
+        part.b1 = std::max(lp.bodies[best].start_y, lp.bodies[best].end_y);
+        part.body = true;
+      }
+      part.closed_at_first = options.closed_parts && options.closed_parts->count(part.name);
+      parts.push_back(part);
     }
-    if (r.data != run_data) {
-      close_run();
-      run_data = r.data;
+  }
+  if (!options.parts) {
+    parts.clear(); /* (A sidebar's panel: its parts' headers stay labels, as before.) */
+  }
+  if (rows.empty()) {
+    return out;
+  }
+  /* The innermost part a place is in (its header's line, or its body), -1 for none. */
+  auto part_at = [&](const float y, bool *r_header, const int skip) {
+    int found = -1;
+    float found_size = 0.0f;
+    *r_header = false;
+    for (int i = 0; i < int(parts.size()); i++) {
+      const Part &part = parts[size_t(i)];
+      if (i == skip) {
+        continue;
+      }
+      if (y >= part.h0 && y <= part.h1) {
+        *r_header = true;
+        return i;
+      }
+      if (part.body && y >= part.b0 && y <= part.b1 &&
+          (found < 0 || part.b1 - part.b0 < found_size))
+      {
+        found = i;
+        found_size = part.b1 - part.b0;
+      }
     }
-    run_rows += std::string(run_rows.empty() ? "" : ", ") + r.json;
+    return found;
+  };
+  for (int i = 0; i < int(parts.size()); i++) {
+    bool header = false;
+    const int in = part_at(0.5f * (parts[size_t(i)].h0 + parts[size_t(i)].h1), &header, i);
+    parts[size_t(i)].parent = header ? -1 : in;
   }
-  close_run();
-  std::string json = "{\"id\": " + json_string(id) +
-                     ", \"title\": " + json_string(title) +
-                     ", \"data\": " + json_string(section_data) + ", \"rows\": [" + own_rows + "]";
-  if (!children.empty()) {
-    json += ", \"children\": [" + children + "]";
+  std::vector<int> row_part(rows.size(), -1);
+  std::vector<bool> row_header(rows.size(), false);
+  for (size_t i = 0; i < rows.size() && !parts.empty(); i++) {
+    bool header = false;
+    row_part[i] = part_at(0.5f * (rows[i].ymin + rows[i].ymax), &header, -1);
+    row_header[i] = header;
   }
-  if (closed) {
-    json += ", \"closed\": true";
+
+  /* Sections by data: the first row's data is the section's; a run of rows of another goes in a
+   * sub-section of its own (no header); rows with no data (labels, operators) stay where they
+   * are. -=S=- (interface, 12-16) In Blender's order: the section's own rows that come after a
+   * sub-section go in a sub-section too (the host shows a section's rows before its
+   * sub-sections: Playback's Follow Current Frame, the screen's, stood last). */
+  struct Item {
+    bool is_section = false;
+    std::string data, json;
+  };
+  int child_index = 0;
+  auto make_section = [&](const std::string &sid,
+                          const std::string &stitle,
+                          const bool sclosed,
+                          const std::string &forced_data,
+                          const std::string &header_prop,
+                          const std::vector<Item> &items) {
+    std::string section_data = forced_data;
+    for (const Item &item : items) {
+      if (!section_data.empty()) {
+        break;
+      }
+      if (!item.is_section && !item.data.empty()) {
+        section_data = item.data;
+      }
+    }
+    std::string own_rows, children;
+    std::string run_data, run_rows;
+    bool had_child = false;
+    auto close_run = [&]() {
+      if (!run_rows.empty()) {
+        children += std::string(children.empty() ? "" : ", ") + "{\"id\": " +
+                    json_string(id + "_" + std::to_string(child_index++)) +
+                    ", \"hide_header\": true, \"data\": " + json_string(run_data) +
+                    ", \"rows\": [" + run_rows + "]}";
+        had_child = true;
+      }
+      run_rows.clear();
+      run_data.clear();
+    };
+    for (const Item &item : items) {
+      if (item.is_section) {
+        close_run();
+        children += std::string(children.empty() ? "" : ", ") + item.json;
+        had_child = true;
+        continue;
+      }
+      if (item.data.empty() || item.data == section_data) {
+        if (!run_rows.empty() && !item.data.empty() && run_data != section_data) {
+          close_run();
+        }
+        if (!run_rows.empty()) {
+          run_rows += ", " + item.json; /* (A label or operator inside a run.) */
+          continue;
+        }
+        if (had_child) {
+          run_data = section_data;
+          run_rows = item.json;
+          continue;
+        }
+        own_rows += std::string(own_rows.empty() ? "" : ", ") + item.json;
+        continue;
+      }
+      if (run_rows.empty() || item.data != run_data) {
+        close_run();
+        run_data = item.data;
+      }
+      run_rows += std::string(run_rows.empty() ? "" : ", ") + item.json;
+    }
+    close_run();
+    std::string json = "{\"id\": " + json_string(sid) + ", \"title\": " + json_string(stitle) +
+                       ", \"data\": " + json_string(section_data) + ", \"rows\": [" + own_rows +
+                       "]";
+    if (!header_prop.empty()) {
+      json += ", \"header_prop\": " + json_string(header_prop);
+    }
+    if (!children.empty()) {
+      json += ", \"children\": [" + children + "]";
+    }
+    if (sclosed) {
+      json += ", \"closed\": true";
+    }
+    return json + "}";
+  };
+  /* The rows `from`..`to` of the part `part` (-1: the block itself), its parts as sections of
+   * their own: a part's header gives its section's title (a label) or its header check box. */
+  std::function<std::string(int, size_t, size_t)> build = [&](const int part,
+                                                               const size_t from,
+                                                               const size_t to) {
+    std::vector<Item> items;
+    std::vector<size_t> header_rows;
+    for (size_t i = from; i < to;) {
+      int child = row_part[i];
+      while (child != part && child != -1 && parts[size_t(child)].parent != part) {
+        child = parts[size_t(child)].parent;
+      }
+      if (child == part || child == -1) {
+        if (part != -1 && row_part[i] == part && row_header[i]) {
+          header_rows.push_back(i);
+        }
+        else {
+          items.push_back({false, rows[i].data, rows[i].json});
+        }
+        i++;
+        continue;
+      }
+      size_t end = i + 1;
+      for (; end < to; end++) {
+        int other = row_part[end];
+        while (other != child && other != -1 && parts[size_t(other)].parent != part) {
+          other = parts[size_t(other)].parent;
+        }
+        if (other != child) {
+          break;
+        }
+      }
+      items.push_back({true, "", build(child, i, end)});
+      i = end;
+    }
+    if (part == -1) {
+      return make_section(id, title, closed, "", "", items);
+    }
+    std::string part_title, forced_data, header_prop;
+    std::vector<Item> kept;
+    if (header_rows.size() == 1 && rows[header_rows[0]].is_bool &&
+        !rows[header_rows[0]].path.empty())
+    {
+      const ReadRow &r = rows[header_rows[0]];
+      part_title = r.text;
+      forced_data = r.data;
+      header_prop = r.path;
+    }
+    else {
+      for (const size_t i : header_rows) {
+        if (rows[i].is_label && part_title.empty()) {
+          part_title = rows[i].text;
+        }
+        else {
+          kept.push_back({false, rows[i].data, rows[i].json});
+        }
+      }
+    }
+    kept.insert(kept.end(), items.begin(), items.end());
+    const Part &p = parts[size_t(part)];
+    return make_section(id + ":" + p.name, part_title, p.closed_at_first, forced_data,
+                        header_prop, kept);
+  };
+  out.section_json = build(-1, 0, rows.size());
+  /* -=S=- (interface, 12-16: the master's guard) Nothing read may be lost on the way to the
+   * screen without a word: every section's data and every setting's name are found again now,
+   * as the host will find them; one that is not makes the read not whole, and says which. */
+  if (out.whole) {
+    if (bContext *C = static_cast<bContext *>(block->evil_C)) {
+      const std::string lost = read_first_unbound(C, out.section_json);
+      if (!lost.empty()) {
+        out.whole = false;
+        out.unread.push_back(lost);
+        static std::set<std::string> traced;
+        if (traced.insert(id + lost).second) {
+          trace("reader guard: %s refused: %s", id.c_str(), lost.c_str());
+        }
+      }
+    }
   }
-  out.section_json = json + "}";
   return out;
 }
 

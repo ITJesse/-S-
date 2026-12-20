@@ -414,6 +414,9 @@ struct GHOSTSwitch2Command {
   GHOSTSwitch2Reply reply = nil;
 };
 
+/* The main loop's wake (GHOST_SystemIOS.mm). */
+extern "C" void GHOST_iosPerfWake();
+
 @interface GHOSTSwitch2Driver : NSObject <CBCentralManagerDelegate, CBPeripheralDelegate>
 + (instancetype)shared;
 - (bool)copyState:(GHOST_GamepadState &)r_state;
@@ -717,6 +720,11 @@ struct GHOSTSwitch2Command {
       _lastReport = now_seconds();
     }
     [self startKeepAlive];
+    /* -=S=- (editors, 12-15) The controller is one from here on (#copyState): wake a stopped
+     * main loop now, as a controller iPadOS knows does when it connects (GHOST_SystemIOS.mm,
+     * #loop_system_wakes_install); the heartbeat found it up to a second later. (Goes to the
+     * main thread itself.) */
+    GHOST_iosPerfWake();
     NSLog(@"SHARiT Switch 2: %s ready", model_name(_model));
   }
 }

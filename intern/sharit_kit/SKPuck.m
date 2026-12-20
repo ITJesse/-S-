@@ -312,6 +312,11 @@ static const CGFloat k_default_diameter = 170.0;
   self.accessibilityValue = [NSString stringWithFormat:@"%.0f%%", 100.0 * _diameter / k_default_diameter];
 }
 
+- (BOOL)touched
+{
+  return _touches.count > 0;
+}
+
 - (BOOL)capturesTouches
 {
   if (_collapsed || _resizing) {
@@ -831,6 +836,9 @@ static const CGFloat k_default_diameter = 170.0;
         _movedByPerson = YES;
         [self keepOnScreenAnimated:YES];
         [self sk_savePosition];
+        /* -=S=- (editors, 12-18) Let go: the host places it again (its dot kept clear of the
+         * native controls), now that no finger holds it. */
+        [self sk_layoutChanged];
         [self sk_haptic:SKHapticEventDrop at:p];
       }
       else if (!cancelled) {

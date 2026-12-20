@@ -39,6 +39,8 @@
 #  include "wm_event_types.hh"
 
 #  include "WM_ios_input_table.hh"
+#  include "WM_sharit_pencil.hh"
+#  include "wm_event_system.hh"
 
 namespace blender {
 
@@ -76,6 +78,11 @@ struct Row {
   /** A finger's rows only (-=S=- decision 44): the way to work in force is Fingers (#FINGERS),
    * where one finger is Blender's left button on content; -1: the row holds either way. */
   int fingers = -1;
+  /** The squeeze's rows only (-=S=- 12-16): Shift alone of Shift and Ctrl (#MOD_SHIFT), or
+   * Ctrl alone (#MOD_CTRL), is held; -1: the row holds either way. Alt and the others may be
+   * held too: they reach Blender with the button (Alt and the middle button centre the view
+   * there, `view3d.view_center_pick`). */
+  int modifier = -1;
 };
 
 const int PIE_ANY = -1;
@@ -83,6 +90,8 @@ const int PIE_ON = 1;
 const int SETTING_IGNORE = 1;
 const int PENCIL_SEEN = 1;
 const int FINGERS = 1;
+const int MOD_SHIFT = 1;
+const int MOD_CTRL = 2;
 
 const eWM_IOSRegionKind K_ANY = WM_IOS_REGION_ANY;
 const eWM_IOSInputState S_ANY = WM_IOS_INPUT_STATE_ANY;
@@ -117,7 +126,23 @@ const Row table[] = {
 
     /* ---- The Apple Pencil: the mouse everywhere (it sculpts, paints, selects and moves). ---- */
     /* LEFTMOUSE click: the active tool's keymap, else `view3d.select` and the like. */
+    /* -=S=- (12-16) While the squeeze holds the middle or right button (rows below), the
+     * Pencil's tip on the glass only moves the cursor: the held drag goes on under it (the
+     * button's own press was the click), and the left button is never pressed with it. */
+    {"pencil_down_squeeze_button", GHOST_kIOSPointerPencil, GHOST_kIOSGestureTouchDown, K_ANY, WM_IOS_INPUT_SQUEEZE_BUTTON, STYLE_ANY, GHOST_kIOSInputNone},
+    {"pencil_tap_squeeze_button", GHOST_kIOSPointerPencil, GHOST_kIOSGestureTap, K_ANY, WM_IOS_INPUT_SQUEEZE_BUTTON, STYLE_ANY, GHOST_kIOSInputCursorMove},
+    {"pencil_drag_squeeze_button", GHOST_kIOSPointerPencil, GHOST_kIOSGestureDrag, K_ANY, WM_IOS_INPUT_SQUEEZE_BUTTON, STYLE_ANY, GHOST_kIOSInputCursorDrag},
+    {"pencil_double_tap_squeeze_button", GHOST_kIOSPointerPencil, GHOST_kIOSGestureDoubleTap, K_ANY, WM_IOS_INPUT_SQUEEZE_BUTTON, STYLE_ANY, GHOST_kIOSInputNone},
     {"pencil_tap", GHOST_kIOSPointerPencil, GHOST_kIOSGestureTap, K_ANY, S_ANY, STYLE_ANY, GHOST_kIOSInputLeftClick},
+    /* -=S=- (gp-input, 12-10) Touching down in Grease Pencil's Draw Mode, where a click paints:
+     * LEFTMOUSE PRESS at once, with pressure and tilt, as a tablet's pen presses at contact
+     * (`blender_default.py`: `grease_pencil.brush_stroke` on LEFTMOUSE PRESS): the stroke begins
+     * where the tip lands, not once UIKit knows a drag (about 10 points on), and its samples
+     * follow as they come; the lift is the release. Only Draw Mode asks the Pencil where it
+     * touches down (`wm_window.cc`, wm_ios_pencil_down_asks): the other paint and sculpt modes
+     * keep the tap and drag rows. Not while a tool runs or a menu is open, nor on the navigation
+     * gizmo or an editor's edge (no row there). Switch `gp_touchdown_ink`. */
+    {"pencil_down_view3d_paint", GHOST_kIOSPointerPencil, GHOST_kIOSGestureTouchDown, WM_IOS_REGION_VIEW3D_PAINT, WM_IOS_INPUT_IDLE, STYLE_ANY, GHOST_kIOSInputLeftDrag},
     /* LEFTMOUSE drag with pressure and tilt: the active tool (tweak, box select, a stroke). */
     {"pencil_drag", GHOST_kIOSPointerPencil, GHOST_kIOSGestureDrag, K_ANY, S_ANY, STYLE_ANY, GHOST_kIOSInputLeftDrag},
     /* MOUSEMOVE: no keymap entry; modal tools and the brush cursor follow it. */
@@ -130,6 +155,20 @@ const Row table[] = {
      * with or without a pie. */
     {"pencil_barrel_double_tap_ignored", GHOST_kIOSPointerPencil, GHOST_kIOSGestureBarrelDoubleTap, K_ANY, S_ANY, STYLE_ANY, GHOST_kIOSInputNone, PIE_ANY, SETTING_IGNORE},
     {"pencil_squeeze_ignored", GHOST_kIOSPointerPencil, GHOST_kIOSGestureBarrelSqueeze, K_ANY, S_ANY, STYLE_ANY, GHOST_kIOSInputNone, PIE_ANY, SETTING_IGNORE},
+    /* -=S=- (the user, 12-16: "Shift + squeeze would be middle click and control + squeeze
+     * would be right click, this would work with the puck as well as gamepad and keyboard";
+     * "hold shift squeeze hover as drag"; "control squeeze is right click and does all
+     * blenders right click functions"). In every style, with or without a pie: Shift (a
+     * keyboard's, the puck's, a controller's) and the squeeze is MIDDLEMOUSE, Ctrl and the
+     * squeeze RIGHTMOUSE, pressed as the squeeze begins where the Pencil hovers, held while it
+     * hovers and released as the squeeze ends, with Shift or Ctrl taken off (as Blender's
+     * Emulate 3 Button Mouse takes Alt off, `wm_eventemulation`). So the keymap's own entries
+     * answer: `view3d.rotate`, `view2d.pan`, `image.view_pan` on the middle drag (1683, 975,
+     * 2216), the transform's axis lock (AUTOCONSTRAIN, 6318), Circle and Box Select's deselect
+     * (6379, 6407); the context menus, a tool's cancel and every other RIGHTMOUSE entry on the
+     * right. Shift and Ctrl together are neither: the squeeze does what it does without them. */
+    {"pencil_squeeze_shift_middle", GHOST_kIOSPointerPencil, GHOST_kIOSGestureBarrelSqueeze, K_ANY, S_ANY, STYLE_ANY, GHOST_kIOSInputMiddleButton, PIE_ANY, -1, -1, -1, -1, MOD_SHIFT},
+    {"pencil_squeeze_ctrl_right", GHOST_kIOSPointerPencil, GHOST_kIOSGestureBarrelSqueeze, K_ANY, S_ANY, STYLE_ANY, GHOST_kIOSInputRightButton, PIE_ANY, -1, -1, -1, -1, MOD_CTRL},
     /* With the pie system on (the SHARiT style and Touch; the user's choice of 11-30): the
      * squeeze opens the pie, the double tap goes back to the tool picked before. Not Blender
      * events: the pie system's own two actions. */
@@ -302,8 +341,11 @@ int WM_ios_input_action(const int pointer,
                         const int running,
                         const bool pencil_seen,
                         const bool fingers,
-                        bool *r_fingers_row)
+                        bool *r_fingers_row,
+                        const int modifier)
 {
+  const int shift_ctrl = modifier & (KM_SHIFT | KM_CTRL);
+  const int held = (shift_ctrl == KM_SHIFT) ? MOD_SHIFT : (shift_ctrl == KM_CTRL) ? MOD_CTRL : 0;
   if (r_fingers_row) {
     *r_fingers_row = false;
   }
@@ -337,6 +379,9 @@ int WM_ios_input_action(const int pointer,
       continue;
     }
     if (row.fingers != -1 && (row.fingers == FINGERS) != fingers) {
+      continue;
+    }
+    if (row.modifier != -1 && row.modifier != held) {
       continue;
     }
     if (r_fingers_row) {
@@ -430,5 +475,28 @@ const char *WM_ios_gizmo_group_at(bContext *C, const int mval[2], int *r_part)
 }
 
 }  // namespace blender
+
+
+/* -=S=- (gp-input, 12-11): `WM_sharit_pencil.hh`. Here, in a file the app always links, so the
+ * exported reader is in the app (a file of its own that nothing calls is left out by the linker). */
+extern "C" int GHOST_iosPencilPredicted(float r_xy[][2],
+                                        float *r_pressure,
+                                        double *r_time,
+                                        int max);
+
+/* Kept and exported: read from a script (ctypes, `CDLL(None)`) as well as from C. */
+extern "C" __attribute__((used, visibility("default"))) int WM_sharit_pencil_predicted(
+    float r_xy[][2], float *r_pressure, double *r_time, const int max)
+{
+  constexpr int keep = 16;
+  float pressure[keep];
+  const int n = GHOST_iosPencilPredicted(r_xy, pressure, r_time, max < keep ? max : keep);
+  if (r_pressure) {
+    for (int i = 0; i < n; i++) {
+      r_pressure[i] = blender::wm_pressure_curve(pressure[i]);
+    }
+  }
+  return n;
+}
 
 #endif /* WITH_APPLE_CROSSPLATFORM */

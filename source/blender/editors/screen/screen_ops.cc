@@ -1919,6 +1919,13 @@ static wmOperatorStatus area_dupli_invoke(bContext *C, wmOperator *op, const wmE
 
 static bool area_dupli_poll(bContext *C)
 {
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15) Left out of Touch for 1.05 (ED_sharit_frame.hh). */
+  if (ed::sharit::touch_left_out_now()) {
+    CTX_wm_operator_poll_msg_set(C, ed::sharit::touch_left_out_message);
+    return false;
+  }
+#endif
   if (!ED_operator_areaactive(C)) {
     return false;
   }
@@ -1993,6 +2000,13 @@ static wmOperatorStatus area_close_exec(bContext *C, wmOperator *op)
 
 static bool area_close_poll(bContext *C)
 {
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15) Left out of Touch for 1.05 (ED_sharit_frame.hh). */
+  if (ed::sharit::touch_left_out_now()) {
+    CTX_wm_operator_poll_msg_set(C, ed::sharit::touch_left_out_message);
+    return false;
+  }
+#endif
   if (!ED_operator_areaactive(C)) {
     return false;
   }
@@ -3431,7 +3445,19 @@ static const EnumPropertyItem prop_direction_items[] = {
     {0, nullptr, 0, nullptr, nullptr},
 };
 
-static void SCREEN_OT_area_split(wmOperatorType *ot)
+static static bool area_split_poll(bContext *C)
+{
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15) Left out of Touch for 1.05 (ED_sharit_frame.hh). */
+  if (ed::sharit::touch_left_out_now()) {
+    CTX_wm_operator_poll_msg_set(C, ed::sharit::touch_left_out_message);
+    return false;
+  }
+#endif
+  return screen_active_editable(C);
+}
+
+void SCREEN_OT_area_split(wmOperatorType *ot)
 {
   ot->name = "Split Area";
   ot->description = "Split selected area into new windows";
@@ -3442,7 +3468,7 @@ static void SCREEN_OT_area_split(wmOperatorType *ot)
   ot->modal = area_split_modal;
   ot->cancel = area_split_cancel;
 
-  ot->poll = screen_active_editable;
+  ot->poll = area_split_poll;
 
   /* flags */
   ot->flag = OPTYPE_BLOCKING | OPTYPE_INTERNAL;
@@ -5510,26 +5536,35 @@ static void screen_area_touch_menu_create(bContext *C, ScrArea *area)
   ui::Layout &layout = *ui::popup_menu_layout(pup);
   layout.operator_context_set(wm::OpCallContext::InvokeDefault);
 
-  PointerRNA ptr = layout.op("SCREEN_OT_area_split",
-                             IFACE_("Horizontal Split"),
-                             ICON_SPLIT_HORIZONTAL,
-                             wm::OpCallContext::ExecDefault,
-                             UI_ITEM_NONE);
-  RNA_enum_set(&ptr, "direction", SCREEN_AXIS_H);
-  RNA_float_set(&ptr, "factor", 0.49999f);
-  int2 pos = {area->totrct.xmin + area->winx / 2, area->totrct.ymin + area->winy / 2};
-  RNA_int_set_array(&ptr, "cursor", pos);
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15) Left out of Touch for 1.05 (ED_sharit_frame.hh): not greyed, not there. */
+  const bool left_out = ed::sharit::touch_left_out_operator("SCREEN_OT_area_split");
+#else
+  const bool left_out = false;
+#endif
+  PointerRNA ptr;
+  if (!left_out) {
+    ptr = layout.op("SCREEN_OT_area_split",
+                    IFACE_("Horizontal Split"),
+                    ICON_SPLIT_HORIZONTAL,
+                    wm::OpCallContext::ExecDefault,
+                    UI_ITEM_NONE);
+    RNA_enum_set(&ptr, "direction", SCREEN_AXIS_H);
+    RNA_float_set(&ptr, "factor", 0.49999f);
+    int2 pos = {area->totrct.xmin + area->winx / 2, area->totrct.ymin + area->winy / 2};
+    RNA_int_set_array(&ptr, "cursor", pos);
 
-  ptr = layout.op("SCREEN_OT_area_split",
-                  IFACE_("Vertical Split"),
-                  ICON_SPLIT_VERTICAL,
-                  wm::OpCallContext::ExecDefault,
-                  UI_ITEM_NONE);
-  RNA_enum_set(&ptr, "direction", SCREEN_AXIS_V);
-  RNA_float_set(&ptr, "factor", 0.49999f);
-  RNA_int_set_array(&ptr, "cursor", pos);
+    ptr = layout.op("SCREEN_OT_area_split",
+                    IFACE_("Vertical Split"),
+                    ICON_SPLIT_VERTICAL,
+                    wm::OpCallContext::ExecDefault,
+                    UI_ITEM_NONE);
+    RNA_enum_set(&ptr, "direction", SCREEN_AXIS_V);
+    RNA_float_set(&ptr, "factor", 0.49999f);
+    RNA_int_set_array(&ptr, "cursor", pos);
 
-  layout.separator();
+    layout.separator();
+  }
 
   layout.op("SCREEN_OT_area_join", IFACE_("Move/Join/Dock Area"), ICON_AREA_DOCK);
 
@@ -5542,9 +5577,11 @@ static void screen_area_touch_menu_create(bContext *C, ScrArea *area)
   ptr = layout.op("SCREEN_OT_screen_full_area", IFACE_("Focus Mode"), ICON_NONE);
   RNA_boolean_set(&ptr, "use_hide_panels", true);
 
-  layout.op("SCREEN_OT_area_dupli", std::nullopt, ICON_NONE);
-  layout.separator();
-  layout.op("SCREEN_OT_area_close", IFACE_("Close Area"), ICON_X);
+  if (!left_out) {
+    layout.op("SCREEN_OT_area_dupli", std::nullopt, ICON_NONE);
+    layout.separator();
+    layout.op("SCREEN_OT_area_close", IFACE_("Close Area"), ICON_X);
+  }
 
   popup_menu_end(C, pup);
 }
@@ -5818,27 +5855,36 @@ static wmOperatorStatus screen_area_options_invoke(bContext *C,
       C, WM_operatortype_name(op->type, op->ptr).c_str(), ICON_NONE);
   ui::Layout &layout = *ui::popup_menu_layout(pup);
 
-  /* Vertical Split */
-  PointerRNA ptr = layout.op("SCREEN_OT_area_split",
-                             IFACE_("Vertical Split"),
-                             ICON_SPLIT_VERTICAL,
-                             wm::OpCallContext::InvokeDefault,
-                             UI_ITEM_NONE);
-  /* store initial mouse cursor position. */
-  RNA_int_set_array(&ptr, "cursor", event->xy);
-  RNA_enum_set(&ptr, "direction", SCREEN_AXIS_V);
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15) Left out of Touch for 1.05 (ED_sharit_frame.hh): not greyed, not there. */
+  const bool left_out = ed::sharit::touch_left_out_operator("SCREEN_OT_area_split");
+#else
+  const bool left_out = false;
+#endif
+  PointerRNA ptr;
+  if (!left_out) {
+    /* Vertical Split */
+    ptr = layout.op("SCREEN_OT_area_split",
+                    IFACE_("Vertical Split"),
+                    ICON_SPLIT_VERTICAL,
+                    wm::OpCallContext::InvokeDefault,
+                    UI_ITEM_NONE);
+    /* store initial mouse cursor position. */
+    RNA_int_set_array(&ptr, "cursor", event->xy);
+    RNA_enum_set(&ptr, "direction", SCREEN_AXIS_V);
 
-  /* Horizontal Split */
-  ptr = layout.op("SCREEN_OT_area_split",
-                  IFACE_("Horizontal Split"),
-                  ICON_SPLIT_HORIZONTAL,
-                  wm::OpCallContext::InvokeDefault,
-                  UI_ITEM_NONE);
-  /* store initial mouse cursor position. */
-  RNA_int_set_array(&ptr, "cursor", event->xy);
-  RNA_enum_set(&ptr, "direction", SCREEN_AXIS_H);
+    /* Horizontal Split */
+    ptr = layout.op("SCREEN_OT_area_split",
+                    IFACE_("Horizontal Split"),
+                    ICON_SPLIT_HORIZONTAL,
+                    wm::OpCallContext::InvokeDefault,
+                    UI_ITEM_NONE);
+    /* store initial mouse cursor position. */
+    RNA_int_set_array(&ptr, "cursor", event->xy);
+    RNA_enum_set(&ptr, "direction", SCREEN_AXIS_H);
+  }
 
-  if (sa1 && sa2) {
+  if (sa1 && sa2 && !left_out) {
     layout.separator();
   }
 
@@ -6460,6 +6506,12 @@ static void screen_area_menu_items(ScrArea *area, ui::Layout &layout)
     RNA_boolean_set(&ptr, "use_hide_panels", true);
   }
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15) Left out of Touch for 1.05 (ED_sharit_frame.hh): not greyed, not there. */
+  if (ed::sharit::touch_left_out_operator("SCREEN_OT_area_close")) {
+    return;
+  }
+#endif
   layout.op("SCREEN_OT_area_dupli", std::nullopt, ICON_NONE);
   layout.separator();
   layout.op("SCREEN_OT_area_close", std::nullopt, ICON_X);
@@ -7580,6 +7632,15 @@ static wmOperatorStatus userpref_show_exec(bContext *C, wmOperator *op)
     RNA_property_update(C, &pref_ptr, active_section_prop);
   }
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15: "Fix them first") In Touch, Touch's own Preferences (at the section
+   * set above), whatever asked: Edit > Preferences, a panel's "Open Preferences...", a shortcut.
+   * Blender's window only for a section Touch has no rows for. */
+  if (ed::sharit::touch_preferences_show()) {
+    return OPERATOR_FINISHED;
+  }
+#endif
+
   /* changes context! */
   if (ScrArea *area = ED_screen_temp_space_open(
           C, nullptr, SPACE_USERPREF, U.preferences_display_type, false))
@@ -7712,8 +7773,24 @@ static wmOperatorStatus drivers_editor_show_exec(bContext *C, wmOperator *op)
   PropertyRNA *prop;
   ui::Button *but = ui::context_active_but_prop_get(C, &ptr, &prop, &index);
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15: "Fix them first") In Touch, the Drivers editor in the drawer, not a
+   * window: the same steps below, with the drawer's area as the context's. */
+  ScrArea *touch_area = ed::sharit::touch_drawer_editor_show(C, "DRIVERS");
+  ScrArea *touch_area_prev = CTX_wm_area(C);
+  ARegion *touch_region_prev = CTX_wm_region(C);
+  if (touch_area) {
+    CTX_wm_area_set(C, touch_area);
+    CTX_wm_region_set(C, BKE_area_find_region_type(touch_area, RGN_TYPE_WINDOW));
+  }
+  const bool opened = touch_area != nullptr ||
+                      WM_window_open_temp(C, IFACE_("Blender Drivers Editor"), SPACE_GRAPH, false);
+#else
+  const bool opened = WM_window_open_temp(C, IFACE_("Blender Drivers Editor"), SPACE_GRAPH, false);
+#endif
+
   /* changes context! */
-  if (WM_window_open_temp(C, IFACE_("Blender Drivers Editor"), SPACE_GRAPH, false)) {
+  if (opened) {
     ED_drivers_editor_init(C, CTX_wm_area(C));
 
     /* activate driver F-Curve for the property under the cursor */
@@ -7743,6 +7820,13 @@ static wmOperatorStatus drivers_editor_show_exec(bContext *C, wmOperator *op)
       }
     }
 
+#ifdef WITH_APPLE_CROSSPLATFORM
+    if (touch_area) {
+      ED_area_tag_redraw(touch_area);
+      CTX_wm_area_set(C, touch_area_prev);
+      CTX_wm_region_set(C, touch_region_prev);
+    }
+#endif
     return OPERATOR_FINISHED;
   }
   BKE_report(op->reports, RPT_ERROR, "Failed to open window!");
@@ -7769,6 +7853,13 @@ static void SCREEN_OT_drivers_editor_show(wmOperatorType *ot)
 
 static wmOperatorStatus info_log_show_exec(bContext *C, wmOperator *op)
 {
+#ifdef WITH_APPLE_CROSSPLATFORM
+  /* -=S=- (editors, 12-15: "Fix them first") In Touch, the native Reports list (Menus >
+   * Reports...), not a window with Blender's Info editor. */
+  if (ed::sharit::touch_reports_show()) {
+    return OPERATOR_FINISHED;
+  }
+#endif
   /* changes context! */
   if (WM_window_open_temp(C, IFACE_("Blender Info Log"), SPACE_INFO, false)) {
     return OPERATOR_FINISHED;

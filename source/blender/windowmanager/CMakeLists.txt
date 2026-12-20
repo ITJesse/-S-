@@ -72,6 +72,7 @@ set(SRC
   message_bus/intern/wm_message_bus_static.cc
 
   WM_api.hh
+  WM_sharit_pencil.hh
   WM_ios_input_table.hh
   WM_sharit_frame.hh
   WM_keymap.hh

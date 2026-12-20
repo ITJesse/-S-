@@ -7,9 +7,10 @@ and dataset tree no longer show in Touch, and each is reached natively.
 
 - The Dope Sheet's playback footer: its header's playback groups in every mode (Play plays).
 - The Spreadsheet's footer: its rows and columns in the pane's bar; its dataset tree: the header's
-  pickers (Domain sets Blender's domain); full screen, Editors > Blender's Toolbar opens the tree.
+  pickers (Domain sets Blender's domain), and since 12-14 the native list its bar's "Data Sets"
+  opens (`test_spreadsheet_datasets.py`).
 - The File Browser's Directory Path bar: its header's path group (Parent Folder goes up).
-- The Dope Sheet's sidebar in the drawer: full screen, Editors > Blender's Sidebar opens it.
+- The Dope Sheet's sidebar in the drawer: full screen, Editors > Sidebar shows it natively (12-18).
 
 The editor's own document (the table, the console, the text, the file list) is content, as the
 node canvas is (`layout_check.CONTENT`), and not counted here."""
@@ -93,14 +94,24 @@ def test_dope_sheet_in_the_drawer_shows_no_blender_footer_or_sidebar_and_plays(b
                  what="the animation paused")
 
 
-def test_dope_sheet_full_screen_opens_blenders_sidebar_from_the_editors_list(b):
+def test_dope_sheet_full_screen_shows_its_sidebar_natively_or_not_at_all(b):
+    """-=S=- (editors, 12-18; the master: "nothing Blender-drawn in Touch") Full screen, the
+    Editors list offers no Blender's Sidebar: its Sidebar row, when the Dope Sheet's sidebar has a
+    panel to show, opens it natively (`test_main_editor_sidebars.py`)."""
     steps.switch_workspace(b, "Animation")
     steps.full_screen(b, "Dope Sheet")
     try:
-        _blenders_own(b, "Blender's Sidebar")
-        b.wait_until(lambda: _region_shown(b, "DOPESHEET_EDITOR", "UI"),
-                     what="the Dope Sheet's sidebar")
-        _blenders_own(b, "Blender's Sidebar")
+        own = [r.text for r in steps.editors_list(b).get("Blender's Own", [])]
+        steps.close_list(b)
+        assert "Blender's Sidebar" not in own, "the Editors list offers Blender's sidebar: %r" % own
+        if "Sidebar" in own:
+            _blenders_own(b, "Sidebar")
+            b.wait_until(lambda: [p for p in b.native_popup_contents() if not p["empty"]],
+                         timeout=6.0, what="the Dope Sheet's sidebar natively")
+            b.tap((40, 200))
+            b.wait_until(lambda: not b.native_popup_contents(), timeout=5.0,
+                         what="the sidebar closed")
+        assert not _region_shown(b, "DOPESHEET_EDITOR", "UI"), "Blender's own sidebar is open"
     finally:
         steps.full_screen_back(b)
 
@@ -125,16 +136,8 @@ result = area.spaces.active.attribute_domain"""
                        "area.spaces.active.attribute_domain = %r\nresult = 0" % was))
 
 
-def test_spreadsheet_full_screen_opens_its_dataset_tree_from_the_editors_list(b):
-    steps.switch_workspace(b, "Geometry Nodes")
-    steps.full_screen(b, "Spreadsheet")
-    try:
-        assert not _region_shown(b, "SPREADSHEET", "TOOLS"), "the tree shows before it is asked for"
-        _blenders_own(b, "Blender's Toolbar")
-        b.wait_until(lambda: _region_shown(b, "SPREADSHEET", "TOOLS"), what="the dataset tree")
-        _blenders_own(b, "Blender's Toolbar")
-    finally:
-        steps.full_screen_back(b)
+# (-=S=- editors, 12-14: the Spreadsheet's dataset tree is the native list, opened by its bar's
+# "Data Sets", in the drawer and full screen: `test_spreadsheet_datasets.py`.)
 
 
 def test_file_browser_in_the_drawer_has_its_path_in_the_header(b):

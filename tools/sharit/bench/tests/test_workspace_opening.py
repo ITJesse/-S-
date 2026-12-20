@@ -56,7 +56,11 @@ def _one(shown, ui_type):
 
 def _tools(b):
     """The 3D view's own native controls: its tool column's buttons, Undo and Redo."""
-    views = [v for v in b.find(cls="SKButton") if (v.get("id") or "").startswith("builtin")]
+    # (Not the drawer Image Editor's own tool column over its canvas, `image.tools`, editors
+    # 12-12: its buttons are its tools, in the drawer.)
+    drawer_column = b.find(ident="image.tools")
+    views = [v for v in b.find(cls="SKButton") if (v.get("id") or "").startswith("builtin") and
+             not (drawer_column and b._is_inside(v, drawer_column[0], b.views(refresh=False)))]
     assert len(views) >= 4, "the tool column shows %d tools" % len(views)
     return views + [b.one(text="Undo", cls="SKButton"), b.one(text="Redo", cls="SKButton")]
 
