@@ -57,6 +57,28 @@ while IFS= read -r -d '' f; do
 done < <(find "$APP" -type f -print0)
 (( bad == 0 )) || exit 3
 
+# Sideloading signers (AltStore and SideStore's AltSign) sign the app's executable, Frameworks/ and
+# PlugIns/ only: a Mach-O anywhere else stays unsigned and dyld stops the app at launch (beta 1.05's
+# first .ipa, made from the raw bin/Release app with 36 dylibs in Assets/lib and 59 loose Python .so).
+# Give this the PACKAGED app (release/ios/tools/package_testflight.py's output), never bin/Release.
+EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+loose=0
+while IFS= read -r -d '' f; do
+  file -b "$f" | grep -q 'Mach-O' || continue
+  r=${f#$APP/}
+  [[ "$r" == "$EXE" || "$r" == Frameworks/* || "$r" == PlugIns/* ]] && continue
+  (( loose < 5 )) && echo "a Mach-O outside Frameworks/ (the sideloaders leave it unsigned): $r" >&2
+  loose=$((loose + 1))
+done < <(find "$APP" -type f -print0)
+(( loose == 0 )) || { echo "$loose Mach-O files outside Frameworks/: package the app with package_testflight.py first" >&2; exit 3; }
+[[ -d "$APP/Frameworks" ]] || { echo "no Frameworks/ folder: package the app with package_testflight.py first" >&2; exit 3; }
+
+# AltStore's re-pack turns a symlink into a small file holding the link's text: dyld then finds a
+# file that is not Mach-O and stops the app at launch (beta 1.05's first .ipa: Assets/lib/libz.1.dylib,
+# "slice is not valid mach-o file"). No symlinks anywhere in the app.
+links=$(find "$APP" -type l)
+[[ -z "$links" ]] || { echo "symlinks in the app (sideloaders break them):" >&2; echo "$links" | head -5 | sed "s#^$APP/#  #" >&2; exit 3; }
+
 echo "==> Zipping"
 mkdir -p "$(dirname "$OUT")"
 rm -f "$OUT"

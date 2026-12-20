@@ -17,6 +17,7 @@
   <a href="https://github.com/arshlevon/-S-/issues"><b>Report a bug</b></a> ·
   <a href="https://discord.gg/c8CR9DxADM"><b>Join the Discord</b></a> ·
   <a href="doc/ipad/BUILDING.md">Build from source</a> ·
+  <a href="https://patreon.com/arshlevon"><b>Support on Patreon</b></a> ·
   <a href="https://buy.stripe.com/28E4gz2j55w1cJS1kn8k800">Buy Me Coffee</a>
 </p>
 
@@ -146,4 +147,5 @@ itself goes to the [Blender Foundation and Blender's contributors](https://www.b
 ## Support
 
 -=S=- is open source and free to download. If it helps your work, you can
-[support its development](https://buy.stripe.com/28E4gz2j55w1cJS1kn8k800).
+support its development on [Patreon](https://patreon.com/arshlevon), or with a one-off
+[Buy Me Coffee](https://buy.stripe.com/28E4gz2j55w1cJS1kn8k800).
